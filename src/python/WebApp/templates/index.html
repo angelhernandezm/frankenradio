@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Flask Dynamic Web App</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <h1>Welcome to Flask UI</h1>
+    <button onclick="fetchData()">Get API Data</button>
+    <p id="output"></p>
+
+    <script>
+        async function fetchData() {
+            const response = await fetch("/api/data");
+            const data = await response.json();
+            document.getElementById("output").innerText = data.message;
+        }
+    </script>
+</body>
+</html>
+
