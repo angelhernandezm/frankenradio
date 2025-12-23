@@ -1,0 +1,8 @@
+//
+// Created by angel on 12/23/25.
+//
+
+#ifndef FRANKENRADIO_DAEMON_UTILS_H
+#define FRANKENRADIO_DAEMON_UTILS_H
+
+#endif //FRANKENRADIO_DAEMON_UTILS_H

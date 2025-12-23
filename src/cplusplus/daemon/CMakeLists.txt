@@ -18,6 +18,9 @@ add_executable(frankenRadio_daemon
         src/header/BluezClient.h
         src/header/SocketServer.h
         src/header/DBusConn.h
+        src/header/Constants.h
+        src/header/Utils.h
+        src/header/DbusCore.h
 )
 
 target_include_directories(frankenRadio_daemon PRIVATE ${DBUS_INCLUDE_DIRS} src)

@@ -1,3 +1,21 @@
+import sys
+import subprocess
+
+class DependencyChecker:
+    @staticmethod
+    def ensure_package(package_name):
+        try:
+            __import__(package_name)
+        except ImportError:
+            print(f"Installing missing package: {package_name}...")
+            subprocess.check_call([sys.executable, "-m", "pip", "install", package_name])
+            print(f"Package '{package_name}' was installed successfully.")
+
+packages = ['flask', 'flask_cors']
+
+for package in packages:
+    DependencyChecker.ensure_package(package)
+
 from flask import Flask, render_template, jsonify, request
 
 app = Flask(__name__)
