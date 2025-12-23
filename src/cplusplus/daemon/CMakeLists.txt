@@ -1,0 +1,26 @@
+# CMakeLists.txt
+cmake_minimum_required(VERSION 3.15)
+project(frankenRadio_daemon LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(DBUS REQUIRED dbus-1)
+
+add_executable(frankenRadio_daemon
+        src/code/BlueZClient.cpp
+        src/code/DbusCore.cpp
+        src/code/JsonHelper.cpp
+        src/code/main.cpp
+        src/code/SocketServer.cpp
+        src/header/JsonHelper.h
+        src/header/BluezClient.h
+        src/header/SocketServer.h
+        src/header/DBusConn.h
+)
+
+target_include_directories(frankenRadio_daemon PRIVATE ${DBUS_INCLUDE_DIRS} src)
+target_link_libraries(frankenRadio_daemon PRIVATE ${DBUS_LIBRARIES})
+target_compile_options(frankenRadio_daemon PRIVATE ${DBUS_CFLAGS_OTHER})
+
