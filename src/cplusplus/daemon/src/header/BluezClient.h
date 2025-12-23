@@ -11,24 +11,17 @@
 
 #include <dbus/dbus.h>
 #include <string>
+#include <stdexcept>
+#include "Constants.h"
 
 class BluezClient {
 public:
     explicit BluezClient();
-
-    const char *bus = "org.bluez";
-    std::string adapterPath = "/org/bluez/hci0";
-
     std::string startDiscovery();
-
     std::string stopDiscovery();
-
     std::string listDevices();
-
     std::string connect(const std::string &devicePath);
-
     std::string gattRead(const std::string &charPath);
-
     std::string gattWrite(const std::string &charPath, const std::string &hex);
 
 private:

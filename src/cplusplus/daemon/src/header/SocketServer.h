@@ -16,17 +16,13 @@
 class SocketServer {
 public:
     void run();
-
     static volatile sig_atomic_t g_stop;
     static void sigHandler(int) { g_stop = 1; }
-
     explicit SocketServer(const std::string &path);
 
 private:
     std::string sockPath;
-
     static std::string parseArg(const std::string &req, const std::string &key);
-
     static std::string handleRequest(BluezClient &bt, const std::string &req);
 };
 

@@ -17,6 +17,7 @@ std::string JsonHelper::jsonEscape(const std::string &s) {
             default: o += c; break;
         }
     }
+
     return o;
 }
 
@@ -29,6 +30,7 @@ std::string JsonHelper::jsonKV(const std::map<std::string,std::string> &kv) {
         out += "\""+jsonEscape(p.first)+"\":\""+jsonEscape(p.second)+"\"";
     }
     out += "}";
+
     return out;
 }
 
@@ -41,5 +43,6 @@ std::string JsonHelper::jsonArr(const std::vector<std::map<std::string,std::stri
         out += jsonKV(m);
     }
     out += "]";
+
     return out;
 }

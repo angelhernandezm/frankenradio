@@ -4,27 +4,26 @@
   Description: BlueZ CLient (Integration with bluetooth) - Implementation
 */
 
-#include "DbusCore.cpp"
 #include "../header/JsonHelper.h"
 #include "../header/BluezClient.h"
+#include "../header/DbusCore.h"
 
-BluezClient::BluezClient() : sys() {
-}
+BluezClient::BluezClient() : sys() { }
 
 std::string BluezClient::startDiscovery() {
-    auto reply = call(sys, bus, adapterPath.c_str(), "org.bluez.Adapter1", "StartDiscovery");
+    auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, DiscoveryMethodName);
     dbus_message_unref(reply);
-    return JsonHelper::jsonKV({{"status", "ok"}});
+    return JsonHelper::jsonKV({{Status, Ok}});
 }
 
 std::string BluezClient::stopDiscovery() {
-    auto reply = call(sys, bus, adapterPath.c_str(), "org.bluez.Adapter1", "StopDiscovery");
+    auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, StopDiscoveryMethodName);
     dbus_message_unref(reply);
-    return JsonHelper::jsonKV({{"status", "ok"}});
+    return JsonHelper::jsonKV({{Status, Ok}});
 }
 
 std::string BluezClient::listDevices() {
-    auto reply = call(sys, bus, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects");
+    auto reply = DbusCore::call(sys, Bus, ListDevicesPath, IFaceObjectManager, GetManagedObjectMethodName);
     std::vector<std::map<std::string, std::string> > devs;
     DBusMessageIter iter;
     dbus_message_iter_init(reply, &iter);
@@ -69,7 +68,7 @@ std::string BluezClient::listDevices() {
                 }
                 DBusMessageIter propsIter;
                 dbus_message_iter_recurse(&ifaceEntry, &propsIter);
-                if (ifaceName && std::string(ifaceName) == "org.bluez.Device1") {
+                if (ifaceName && std::string(ifaceName) == IFaceConnect) {
                     isDevice = true;
                     while (dbus_message_iter_get_arg_type(&propsIter) == DBUS_TYPE_DICT_ENTRY) {
                         DBusMessageIter propEntry;
@@ -87,16 +86,16 @@ std::string BluezClient::listDevices() {
                         }
                         DBusMessageIter varIter;
                         dbus_message_iter_recurse(&propEntry, &varIter);
-                        if (key && std::string(key) == "Address" && dbus_message_iter_get_arg_type(&varIter) ==
+                        if (key && std::string(key) == ClientAddress && dbus_message_iter_get_arg_type(&varIter) ==
                             DBUS_TYPE_STRING) {
                             const char *v;
                             dbus_message_iter_get_basic(&varIter, &v);
-                            addr = v ? v : "";
-                        } else if (key && std::string(key) == "Name" && dbus_message_iter_get_arg_type(&varIter) ==
+                            addr = v ? v : EmptyString;
+                        } else if (key && std::string(key) == ClientName && dbus_message_iter_get_arg_type(&varIter) ==
                                    DBUS_TYPE_STRING) {
                             const char *v;
                             dbus_message_iter_get_basic(&varIter, &v);
-                            name = v ? v : "";
+                            name = v ? v : EmptyString;
                         }
                         dbus_message_iter_next(&propsIter);
                     }
@@ -105,9 +104,9 @@ std::string BluezClient::listDevices() {
             }
             if (isDevice) {
                 devs.push_back({
-                    {"path", objPath ? objPath : ""},
-                    {"address", addr},
-                    {"name", name}
+                    {JsonPath, objPath ? objPath : EmptyString},
+                    {JsonAddress, addr},
+                    {JsonName, name}
                 });
             }
             dbus_message_iter_next(&dictIter);
@@ -119,10 +118,10 @@ std::string BluezClient::listDevices() {
 }
 
 std::string BluezClient::connect(const std::string &devicePath) {
-    auto reply = call(sys, bus, devicePath.c_str(), "org.bluez.Device1", "Connect");
+    auto reply = DbusCore::call(sys, Bus, devicePath.c_str(), IFaceAdapter, ConnectMethodName);
     dbus_message_unref(reply);
 
-    return JsonHelper::jsonKV({{"status", "ok"}});
+    return JsonHelper::jsonKV({{Status, Ok}});
 }
 
 std::string BluezClient::gattRead(const std::string &charPath) {
@@ -130,10 +129,10 @@ std::string BluezClient::gattRead(const std::string &charPath) {
         DBusMessageIter iter;
         dbus_message_iter_init_append(msg, &iter);
         DBusMessageIter dict;
-        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}", &dict);
+        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, ContainedSignature, &dict);
         dbus_message_iter_close_container(&iter, &dict); // empty options
     };
-    auto reply = call(sys, bus, charPath.c_str(), "org.bluez.GattCharacteristic1", "ReadValue", fill);
+    auto reply = DbusCore::call(sys, Bus, charPath.c_str(), IFaceRead, ReadMethodName, fill);
     std::string hex;
     DBusMessageIter it;
     dbus_message_iter_init(reply, &it);
@@ -150,28 +149,31 @@ std::string BluezClient::gattRead(const std::string &charPath) {
         }
     }
     dbus_message_unref(reply);
-    return JsonHelper::jsonKV({{"value_hex", hex}});
+    return JsonHelper::jsonKV({{ValueHex, hex}});
 }
 
 std::string BluezClient::gattWrite(const std::string &charPath, const std::string &hex) {
     std::vector<uint8_t> bytes;
-    if (hex.size() % 2 != 0) throw std::runtime_error("hex length must be even");
-    for (size_t i = 0; i < hex.size(); i += 2) {
-        uint8_t b = (uint8_t) strtoul(hex.substr(i, 2).c_str(), nullptr, 16);
+    if (hex.size() % 2 != 0)
+        throw std::runtime_error(InvalidHexLength);
+
+    for (auto i = 0; i < hex.size(); i += 2) {
+        auto b = (uint8_t) strtoul(hex.substr(i, 2).c_str(), nullptr, 16);
         bytes.push_back(b);
     }
+
     auto fill = [&](DBusMessage *msg) {
         DBusMessageIter iter;
         dbus_message_iter_init_append(msg, &iter);
         DBusMessageIter arr;
-        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "y", &arr);
+        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, ContainedSignatureY, &arr);
         for (auto b: bytes) dbus_message_iter_append_basic(&arr, DBUS_TYPE_BYTE, &b);
         dbus_message_iter_close_container(&iter, &arr);
         DBusMessageIter dict;
-        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}", &dict);
+        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, ContainedSignature, &dict);
         dbus_message_iter_close_container(&iter, &dict);
     };
-    auto reply = call(sys, bus, charPath.c_str(), "org.bluez.GattCharacteristic1", "WriteValue", fill);
+    auto reply = DbusCore::call(sys, Bus, charPath.c_str(), IFaceRead, WriteMethodName, fill);
     dbus_message_unref(reply);
-    return JsonHelper::jsonKV({{"status", "ok"}});
+    return JsonHelper::jsonKV({{Status, Ok}});
 }
