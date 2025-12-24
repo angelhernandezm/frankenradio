@@ -59,6 +59,7 @@ inline const char* UnknownCommand = "unknown command";
 inline const char* MissingCharPath = "missing char_path";
 inline const char* MissingCharPathHex = "missing char_path/hex";
 inline const char* InvalidHexLength = "hex length must be even";
+inline const char* DbusConnectionError = "DBus connection error: ";
 inline const char* FailedToCreateDbusMessage = "Failed to create DBus message";
 inline const char* UnableToConnectToDBus = "Failed to connect to system D-Bus";
 

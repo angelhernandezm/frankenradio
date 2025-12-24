@@ -4,11 +4,32 @@
   Description: BlueZ CLient (Integration with bluetooth) - Implementation
 */
 
+#include <iostream>
 #include "../header/JsonHelper.h"
 #include "../header/BluezClient.h"
 #include "../header/DbusCore.h"
 
-BluezClient::BluezClient() : sys() { }
+BluezClient::BluezClient() {
+    DBusError err;
+    dbus_error_init(&err);
+    sys = dbus_bus_get(DBUS_BUS_SYSTEM, &err);
+
+    if (dbus_error_is_set(&err)) {
+        std::cerr << DbusConnectionError << err.message << "\n";
+        dbus_error_free(&err);
+        sys = nullptr;
+    }
+
+    if (!sys)
+        throw std::runtime_error(UnableToConnectToDBus);
+}
+
+BluezClient::~BluezClient() {
+    if (sys) {
+        dbus_connection_unref(sys);
+        sys = nullptr;
+    }
+}
 
 std::string BluezClient::startDiscovery() {
     auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, DiscoveryMethodName);

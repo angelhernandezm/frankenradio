@@ -16,6 +16,7 @@
 
 class BluezClient {
 public:
+    ~BluezClient();
     explicit BluezClient();
     std::string startDiscovery();
     std::string stopDiscovery();
