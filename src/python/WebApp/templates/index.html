@@ -1,21 +1,40 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Flask Dynamic Web App</title>
+    <title>FrankenRadio v1.0</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>Welcome to Flask UI</h1>
-    <button onclick="fetchData()">Get API Data</button>
-    <p id="output"></p>
+<h1>Welcome to FrankenRadio</h1>
 
-    <script>
-        async function fetchData() {
-            const response = await fetch("/api/data");
-            const data = await response.json();
-            document.getElementById("output").innerText = data.message;
-        }
-    </script>
+<label for="SocketCommands">Daemon Command:</label>
+<select id="SocketCommands" name="SocketCommands">
+    <option value="cmd=ping">Ping</option>
+    <option value="cmd=connect">Connect</option>
+    <option value="cmd=gatt_read">GATT Read</option>
+    <option value="cmd=gatt_write">GATT Write</option>
+    <option value="cmd=list_devices">List Devices</option>
+    <option value="cmd=stop_discovery">Stop Discovery</option>
+    <option value="cmd=start_discovery">Start Discovery</option>
+</select>
+
+<button onclick="sendCommand()">Send Command</button>
+
+<p id="output"></p>
+<script>
+    async function sendCommand() {
+        const cmd = document.getElementById("SocketCommands").value;
+
+        const response = await fetch("/api/daemon", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({command: cmd})
+        });
+
+        const data = await response.json();
+        document.getElementById("output").innerText = JSON.stringify(data, null, 2);
+    }
+</script>
+
 </body>
 </html>
-
