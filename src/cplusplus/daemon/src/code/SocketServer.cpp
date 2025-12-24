@@ -26,40 +26,69 @@ SocketServer::SocketServer(const std::string &path) : sockPath(path) {
 }
 
 void SocketServer::run() {
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
     auto fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
 
     if (fd < 0)
         throw std::runtime_error(SocketFailed);
 
     ::unlink(sockPath.c_str());
-    sockaddr_un addr{};
-    addr.sun_family = AF_UNIX;
     std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-        perror("bind");
+
+    if (::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
         ::close(fd);
         throw std::runtime_error(BindFailed);
     }
+
     ::listen(fd, 8);
-    auto bt = BluezClient();
+    BluezClient bt;
 
     while (!g_stop) {
-        int cfd = ::accept(fd, nullptr, nullptr);
+        auto cfd = ::accept(fd, nullptr, nullptr);
         if (cfd < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        std::string req;
-        char buf[1024];
+
         ssize_t n;
+        char buf[1024];
+        std::string req;
+        std::cerr << "[daemon] accepted connection\n";
+
         while ((n = ::read(cfd, buf, sizeof(buf))) > 0) {
             req.append(buf, n);
-            if (req.size() > 8192) break;
+            std::cerr << "[daemon] request bytes: " << req.size() << " content: '" << req << "'\n";
+
+            if (req.size() > 8192)
+                break;
         }
-        std::string res = handleRequest(bt, req);
-        ::write(cfd, res.data(), res.size());
-        ::close(cfd);
+
+        if (n < 0) {
+            std::cerr << "[daemon] read() failed: errno=" << errno << " (" << strerror(errno) << ")\n";
+            ::close(cfd);
+            continue;
+        }
+
+        auto res = handleRequest(bt, req);
+        auto sent = ::send(cfd, res.data(), res.size(), MSG_NOSIGNAL);
+
+        if (sent < 0)
+            std::cerr << "[daemon] send() failed: errno=" << errno << " (" << strerror(errno) << ")\n";
+
+        //  Close the write side so Python sees EOF
+        if (::shutdown(cfd, SHUT_WR) == 0)
+            std::cerr << "[daemon] shutdown write side\n";
+        else
+            std::cerr << "[daemon] shutdown failed: errno=" << errno << " (" << strerror(errno) << ")\n";
+
+        // Close the client socket
+        if (::close(cfd) == 0)
+            std::cerr << "[daemon] closed client socket\n";
+        else
+            std::cerr << "[daemon] close(cfd) failed: errno=" << errno << " (" << strerror(errno) << ")\n";
     }
+
     ::close(fd);
     ::unlink(sockPath.c_str());
 }
