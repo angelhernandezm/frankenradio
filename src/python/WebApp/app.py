@@ -1,21 +1,48 @@
 import sys
 import subprocess
 import socket
+import os
 
-class DependencyChecker:
-    @staticmethod
-    def ensure_package(package_name):
-        try:
-            __import__(package_name)
-        except ImportError:
-            print(f"Installing missing package: {package_name}...")
-            subprocess.check_call([sys.executable, "-m", "pip", "install", package_name])
-            print(f"Package '{package_name}' was installed successfully.")
+# Required to use the right VENV
+VENV_PATH = os.path.join(os.path.dirname(__file__), "venv")
+PYTHON = os.path.join(VENV_PATH, "bin", "python")
+PIP = os.path.join(VENV_PATH, "bin", "pip")
 
-packages = ['flask', 'flask_cors']
+# Adding this because it fails on Raspbian since it enforces PEP 668 - https://peps.python.org/pep-0668/
+# This ensures Python code to run on Ubuntu and Raspbian without any issues. if code will run under pycharm then
+# the following must be executed prior:
 
-for package in packages:
-    DependencyChecker.ensure_package(package)
+# python3 -m venv venv
+# source venv/bin/activate
+# pip install flask flask_cors
+
+
+def ensure_venv():
+    if not os.path.exists(PYTHON):
+        print("[python] Creating virtual environment...")
+        subprocess.check_call([sys.executable, "-m", "venv", VENV_PATH])
+        print("[python] Virtual environment created.")
+
+def ensure_package(package_name):
+    try:
+        __import__(package_name)
+    except ImportError:
+        print(f"Installing missing package: {package_name}...")
+        subprocess.check_call([PIP, "install", package_name])
+        print(f"Package '{package_name}' was installed successfully.")
+
+def running_under_pycharm():
+    return 'pydevd' in sys.modules
+
+# The debugger tends to act weird in Raspbian when we run code under Pycharm
+if not running_under_pycharm():
+    ensure_venv()
+    # Now import from the venv
+    sys.path.insert(0, os.path.join(VENV_PATH, "lib", "python3.11", "site-packages"))
+    for package in ['flask', 'flask_cors']:
+        ensure_package(package)
+else:
+    print("[python] Skipping venv creation under PyCharm debugger")
 
 from flask import Flask, render_template, request, Response
 
@@ -71,4 +98,3 @@ def daemon_command():
 
 if __name__ == "__main__":
     app.run(debug=True)
-
