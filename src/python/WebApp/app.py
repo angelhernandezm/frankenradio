@@ -48,12 +48,13 @@ from flask import Flask, render_template, request, Response
 
 SOCKET_PATH = "/run/frankenRadio/frankenRadio_daemon.sock"
 
-def call_daemon(payload: str, timeout=5):
+def call_daemon(payload: str, args: str, timeout=5):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
 
     try:
         data = b""
+        payload += args # In case we're passing arguments to daemon's command
         print("[python] connecting...")
         s.connect(SOCKET_PATH)
         print("[python] sending:", payload)
@@ -90,8 +91,10 @@ def daemon_command():
     data = request.get_json(force=True)
     print("[flask] daemon_command - request json:", data)
     cmd = data.get("command", "")
+    args = data.get("data", "")
+
     try:
-        result = call_daemon(cmd)
+        result = call_daemon(cmd, args)
         return Response(result, mimetype="application/json")
     except Exception as e:
         return Response('{"error": "%s"}' % str(e), mimetype="application/json", status=500)

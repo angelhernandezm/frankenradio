@@ -18,17 +18,37 @@
     <option value="cmd=start_discovery">Start Discovery</option>
 </select>
 
+<!-- Hidden textbox for Connect -->
+<div id="connectBox" style="display:none; margin-top:10px;">
+    <input type="text" id="connectText" placeholder="Enter device address">
+</div>
+
 <button onclick="sendCommand()">Send Command</button>
 
 <p id="output"></p>
+
 <script>
+    // Show/hide textbox based on selected command
+    document.getElementById("SocketCommands").addEventListener("change", function () {
+        const selected = this.value;
+        const box = document.getElementById("connectBox");
+        box.style.display = selected === "cmd=connect" ? "block" : "none";
+    });
+
     async function sendCommand() {
         const cmd = document.getElementById("SocketCommands").value;
+        let payload = {command: cmd};
+
+        // If connect, include textbox value
+        if (cmd === "cmd=connect") {
+            const text = document.getElementById("connectText").value;
+            payload.data = ` path=${text}`;
+        }
 
         const response = await fetch("/api/daemon", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({command: cmd})
+            body: JSON.stringify(payload)
         });
 
         const data = await response.json();
