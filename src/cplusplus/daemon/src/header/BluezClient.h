@@ -21,12 +21,17 @@ public:
     std::string startDiscovery();
     std::string stopDiscovery();
     std::string listDevices();
-    std::string connect(const std::string &devicePath);
     std::string gattRead(const std::string &charPath);
+    std::string connect(const std::string &devicePath);
     std::string gattWrite(const std::string &charPath, const std::string &hex);
 
 private:
     DBusConnection *sys;
+    bool isDeviceInterface(DBusMessageIter* ifaceEntry);
+    std::string getObjectPath(DBusMessageIter* dictEntry);
+    void extractDeviceProps(DBusMessageIter* propsIter, std::string& addr, std::string& name);
+
+
 };
 
 

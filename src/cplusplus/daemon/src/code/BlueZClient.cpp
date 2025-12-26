@@ -5,6 +5,7 @@
 */
 
 #include <iostream>
+#include <string.h>
 #include "../header/JsonHelper.h"
 #include "../header/BluezClient.h"
 #include "../header/DbusCore.h"
@@ -43,103 +44,133 @@ std::string BluezClient::stopDiscovery() {
     return JsonHelper::jsonKV({{Status, Ok}});
 }
 
+std::string BluezClient::getObjectPath(DBusMessageIter* dictEntry) {
+    if (dbus_message_iter_get_arg_type(dictEntry) != DBUS_TYPE_OBJECT_PATH)
+        return {};
+
+    const char* path = nullptr;
+    dbus_message_iter_get_basic(dictEntry, &path);
+    dbus_message_iter_next(dictEntry);
+
+    return path ? path : EmptyString;
+}
+
+bool BluezClient::isDeviceInterface(DBusMessageIter* ifaceEntry) {
+    if (dbus_message_iter_get_arg_type(ifaceEntry) != DBUS_TYPE_STRING)
+        return false;
+
+    const char* ifaceName = nullptr;
+    dbus_message_iter_get_basic(ifaceEntry, &ifaceName);
+    dbus_message_iter_next(ifaceEntry);
+
+    return ifaceName && std::string(ifaceName) == IFaceConnect;
+}
+
+void BluezClient::extractDeviceProps(DBusMessageIter* propsIter, std::string& addr, std::string& name) {
+    while (dbus_message_iter_get_arg_type(propsIter) == DBUS_TYPE_DICT_ENTRY) {
+        DBusMessageIter propEntry;
+        dbus_message_iter_recurse(propsIter, &propEntry);
+
+        if (dbus_message_iter_get_arg_type(&propEntry) != DBUS_TYPE_STRING) {
+            dbus_message_iter_next(propsIter);
+            continue;
+        }
+
+        const char* key = nullptr;
+        dbus_message_iter_get_basic(&propEntry, &key);
+        dbus_message_iter_next(&propEntry);
+
+        if (dbus_message_iter_get_arg_type(&propEntry) != DBUS_TYPE_VARIANT) {
+            dbus_message_iter_next(propsIter);
+            continue;
+        }
+
+        DBusMessageIter varIter;
+        dbus_message_iter_recurse(&propEntry, &varIter);
+
+        if (key && std::string(key) == ClientAddress &&
+            dbus_message_iter_get_arg_type(&varIter) == DBUS_TYPE_STRING) {
+
+            const char* v = nullptr;
+            dbus_message_iter_get_basic(&varIter, &v);
+            addr = v ? v : EmptyString;
+
+            } else if (key && std::string(key) == ClientName &&
+                       dbus_message_iter_get_arg_type(&varIter) == DBUS_TYPE_STRING) {
+
+                const char* v = nullptr;
+                dbus_message_iter_get_basic(&varIter, &v);
+                name = v ? v : EmptyString;
+            }
+
+        dbus_message_iter_next(propsIter);
+    }
+}
+
 std::string BluezClient::listDevices() {
-    auto reply = DbusCore::call(sys, Bus, ListDevicesPath, IFaceObjectManager, GetManagedObjectMethodName);
-    std::vector<std::map<std::string, std::string> > devs;
+    auto devCount = 0;
     DBusMessageIter iter;
+    std::vector<std::map<std::string, std::string>> devs;
+    auto reply = DbusCore::call(sys, Bus, ListDevicesPath, IFaceObjectManager, GetManagedObjectMethodName);
     dbus_message_iter_init(reply, &iter);
-    if (dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_ARRAY) {
-        DBusMessageIter dictIter;
-        dbus_message_iter_recurse(&iter, &dictIter);
-        while (dbus_message_iter_get_arg_type(&dictIter) == DBUS_TYPE_DICT_ENTRY) {
-            DBusMessageIter dictEntry;
-            dbus_message_iter_recurse(&dictIter, &dictEntry);
-            // key: object path
-            if (dbus_message_iter_get_arg_type(&dictEntry) != DBUS_TYPE_OBJECT_PATH) {
-                dbus_message_iter_next(&dictIter);
-                continue;
-            }
-            const char *objPath;
-            dbus_message_iter_get_basic(&dictEntry, &objPath);
-            dbus_message_iter_next(&dictEntry);
-            // value: interfaces and properties
-            if (dbus_message_iter_get_arg_type(&dictEntry) != DBUS_TYPE_ARRAY) {
-                dbus_message_iter_next(&dictIter);
-                continue;
-            }
-            DBusMessageIter ifacesIter;
-            dbus_message_iter_recurse(&dictEntry, &ifacesIter);
-            bool isDevice = false;
-            std::string addr, name;
-            while (dbus_message_iter_get_arg_type(&ifacesIter) == DBUS_TYPE_DICT_ENTRY) {
-                DBusMessageIter ifaceEntry;
-                dbus_message_iter_recurse(&ifacesIter, &ifaceEntry);
-                // iface name
-                if (dbus_message_iter_get_arg_type(&ifaceEntry) != DBUS_TYPE_STRING) {
-                    dbus_message_iter_next(&ifacesIter);
-                    continue;
-                }
-                const char *ifaceName;
-                dbus_message_iter_get_basic(&ifaceEntry, &ifaceName);
-                dbus_message_iter_next(&ifaceEntry);
-                // props
-                if (dbus_message_iter_get_arg_type(&ifaceEntry) != DBUS_TYPE_ARRAY) {
-                    dbus_message_iter_next(&ifacesIter);
-                    continue;
-                }
+
+    if (dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_ARRAY) {
+        dbus_message_unref(reply);
+        return JsonHelper::jsonArr(devs);
+    }
+
+    DBusMessageIter dictIter;
+    dbus_message_iter_recurse(&iter, &dictIter);
+
+    while (dbus_message_iter_get_arg_type(&dictIter) == DBUS_TYPE_DICT_ENTRY) {
+        DBusMessageIter dictEntry;
+        dbus_message_iter_recurse(&dictIter, &dictEntry);
+
+        // Extract object path
+        std::string objPath = getObjectPath(&dictEntry);
+        if (objPath.empty()) {
+            dbus_message_iter_next(&dictIter);
+            continue;
+        }
+
+        // Extract interfaces
+        DBusMessageIter ifaceIter;
+        dbus_message_iter_recurse(&dictEntry, &ifaceIter);
+        auto isDevice = false;
+        std::string addr, name;
+
+        while (dbus_message_iter_get_arg_type(&ifaceIter) == DBUS_TYPE_DICT_ENTRY) {
+            DBusMessageIter ifaceEntry;
+            dbus_message_iter_recurse(&ifaceIter, &ifaceEntry);
+
+            if (isDeviceInterface(&ifaceEntry)) {
                 DBusMessageIter propsIter;
                 dbus_message_iter_recurse(&ifaceEntry, &propsIter);
-                if (ifaceName && std::string(ifaceName) == IFaceConnect) {
-                    isDevice = true;
-                    while (dbus_message_iter_get_arg_type(&propsIter) == DBUS_TYPE_DICT_ENTRY) {
-                        DBusMessageIter propEntry;
-                        dbus_message_iter_recurse(&propsIter, &propEntry);
-                        if (dbus_message_iter_get_arg_type(&propEntry) != DBUS_TYPE_STRING) {
-                            dbus_message_iter_next(&propsIter);
-                            continue;
-                        }
-                        const char *key;
-                        dbus_message_iter_get_basic(&propEntry, &key);
-                        dbus_message_iter_next(&propEntry); // variant
-                        if (dbus_message_iter_get_arg_type(&propEntry) != DBUS_TYPE_VARIANT) {
-                            dbus_message_iter_next(&propsIter);
-                            continue;
-                        }
-                        DBusMessageIter varIter;
-                        dbus_message_iter_recurse(&propEntry, &varIter);
-                        if (key && std::string(key) == ClientAddress && dbus_message_iter_get_arg_type(&varIter) ==
-                            DBUS_TYPE_STRING) {
-                            const char *v;
-                            dbus_message_iter_get_basic(&varIter, &v);
-                            addr = v ? v : EmptyString;
-                        } else if (key && std::string(key) == ClientName && dbus_message_iter_get_arg_type(&varIter) ==
-                                   DBUS_TYPE_STRING) {
-                            const char *v;
-                            dbus_message_iter_get_basic(&varIter, &v);
-                            name = v ? v : EmptyString;
-                        }
-                        dbus_message_iter_next(&propsIter);
-                    }
-                }
-                dbus_message_iter_next(&ifacesIter);
+                extractDeviceProps(&propsIter, addr, name);
+                isDevice = true;
             }
-            if (isDevice) {
-                devs.push_back({
-                    {JsonPath, objPath ? objPath : EmptyString},
-                    {JsonAddress, addr},
-                    {JsonName, name}
-                });
-            }
-            dbus_message_iter_next(&dictIter);
+
+            dbus_message_iter_next(&ifaceIter);
         }
+
+        if (isDevice && !name.empty()) {
+            devs.push_back({
+                {JsonPath, objPath},
+                {JsonAddress, addr},
+                {JsonName, name}
+            });
+            std::cerr << "Device found count: " << ++devCount  <<  "- Name: " << name  << "\n";
+        }
+        dbus_message_iter_next(&dictIter);
     }
+
     dbus_message_unref(reply);
 
     return JsonHelper::jsonArr(devs);
 }
 
 std::string BluezClient::connect(const std::string &devicePath) {
-    auto reply = DbusCore::call(sys, Bus, devicePath.c_str(), IFaceAdapter, ConnectMethodName);
+    auto reply = DbusCore::call(sys, Bus, devicePath.c_str(), IFaceConnect, ConnectMethodName);
     dbus_message_unref(reply);
 
     return JsonHelper::jsonKV({{Status, Ok}});
