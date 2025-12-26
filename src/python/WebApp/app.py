@@ -100,4 +100,5 @@ def daemon_command():
         return Response('{"error": "%s"}' % str(e), mimetype="application/json", status=500)
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=True) # Access it from anywhere (localhost and wi-fi)
+    # app.run(debug=True) # Bind to localhost
