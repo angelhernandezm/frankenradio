@@ -1,0 +1,66 @@
+"""
+Turns a window of BLE events into a spike tensor of shape (num_steps, num_inputs).
+
+Each device is mapped (by its hashed address) to one of `num_slots` slots, and
+each slot has three input neurons:
+    0 - an advertisement arrived
+    1 - RSSI is at least `delta_db` above the device's baseline
+    2 - RSSI is at least `delta_db` below the baseline
+
+The baseline is a running average per device. Comparing against it, and not
+against the previous reading, keeps ordinary +/-1 dB noise from producing spikes.
+"""
+
+import torch
+
+from events import Event
+
+CHANNELS_PER_SLOT = 3
+
+
+class SpikeEncoder:
+    def __init__(self, num_slots: int = 16, num_steps: int = 50, window: float = 5.0,
+                 delta_db: float = 3.0, alpha: float = 0.1):
+        self.num_slots = num_slots
+        self.num_steps = num_steps
+        self.window = window
+        self.delta_db = delta_db
+        self.alpha = alpha   # how fast the baseline follows new readings
+        self.baseline: dict[str, float] = {}
+
+    @property
+    def num_inputs(self) -> int:
+        return self.num_slots * CHANNELS_PER_SLOT
+
+    def config(self) -> dict:
+        return {"num_slots": self.num_slots, "num_steps": self.num_steps,
+                "window": self.window, "delta_db": self.delta_db, "alpha": self.alpha}
+
+    def reset(self):
+        self.baseline.clear()
+
+    def encode(self, events: list[Event], t0: float) -> torch.Tensor:
+        """Encode events in [t0, t0 + window). Baselines carry over between calls."""
+        spikes = torch.zeros(self.num_steps, self.num_inputs)
+        step_len = self.window / self.num_steps
+
+        for e in events:
+            step = int((e.t - t0) / step_len)
+            if not 0 <= step < self.num_steps:
+                continue
+
+            base = (int(e.dev, 16) % self.num_slots) * CHANNELS_PER_SLOT
+            spikes[step, base] = 1.0
+
+            ref = self.baseline.get(e.dev)
+            if ref is None:
+                self.baseline[e.dev] = float(e.rssi)
+                continue
+
+            if e.rssi - ref >= self.delta_db:
+                spikes[step, base + 1] = 1.0
+            elif ref - e.rssi >= self.delta_db:
+                spikes[step, base + 2] = 1.0
+            self.baseline[e.dev] = (1 - self.alpha) * ref + self.alpha * e.rssi
+
+        return spikes
