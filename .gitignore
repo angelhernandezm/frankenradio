@@ -1,2 +1,5 @@
 
 src/python/WebApp/.venv/
+src/python/snn/.venv/
+src/python/snn/models/
+__pycache__/
