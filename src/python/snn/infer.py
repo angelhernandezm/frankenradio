@@ -1,12 +1,16 @@
 """
-Run a trained MotionSNN over a live stream of BLE events.
+Run the trained motion SNN over a stream of BLE events.
 
-    python infer.py --source mock                       # simulated room, prints accuracy
-    python infer.py --source socket --socket /run/frankenRadio/events.sock
+    python infer.py --source mock                     # simulated room, prints accuracy
+    python infer.py --source socket                   # live events from the FrankenRadio daemon
+    python infer.py --source socket --backend onnx    # same, with ONNX Runtime (no PyTorch needed)
 
-The socket source expects one JSON object per line:
-    {"t": 1730271234.512, "dev": "a3f9c01b22de", "event": "rssi", "rssi": -67}
-The daemon doesn't emit this stream yet; see README.md.
+The socket source reads one JSON object per line, as the daemon streams them:
+    {"t": 1765512000.123, "dev": "a3f9c01b22de", "event": "rssi", "rssi": -67}
+
+Backends:
+    torch  models/motion_snn.pt    needs torch + snntorch (train.py writes it)
+    onnx   models/motion_snn.onnx  needs onnxruntime + numpy (export_onnx.py writes it)
 """
 
 import argparse
@@ -14,13 +18,15 @@ import json
 import os
 import random
 import socket
-from typing import Iterator
+from typing import Callable, Iterator
 
-import torch
+import numpy as np
 
 from encoding import SpikeEncoder
 from events import Event, MockBleEnvironment, LABELS
-from model import MotionSNN
+
+MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
+EVENTS_SOCKET = "/run/frankenRadio/frankenRadio_events.sock"
 
 
 def mock_windows(encoder: SpikeEncoder, count: int, seed: int) -> Iterator[tuple[list[Event], float, int]]:
@@ -35,6 +41,7 @@ def mock_windows(encoder: SpikeEncoder, count: int, seed: int) -> Iterator[tuple
 def socket_windows(path: str, window: float) -> Iterator[tuple[list[Event], float, None]]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(path)
+        print(f"listening on {path} (start discovery in the web app if nothing arrives)")
         buf, t0 = [], None
         for line in s.makefile("r", encoding="utf-8"):
             if not line.strip():
@@ -49,20 +56,45 @@ def socket_windows(path: str, window: float) -> Iterator[tuple[list[Event], floa
             yield buf, t0, None
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default=os.path.join(os.path.dirname(__file__), "models", "motion_snn.pt"))
-    parser.add_argument("--source", choices=["mock", "socket"], default="mock")
-    parser.add_argument("--socket", default="/run/frankenRadio/events.sock")
-    parser.add_argument("--windows", type=int, default=40, help="number of mock windows")
-    parser.add_argument("--seed", type=int, default=7)
-    args = parser.parse_args()
+def load_torch(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarray]]:
+    import torch
+    from model import MotionSNN
 
-    checkpoint = torch.load(args.model, map_location="cpu")
+    checkpoint = torch.load(path, map_location="cpu")
     encoder = SpikeEncoder(**checkpoint["encoder"])
     model = MotionSNN(encoder.num_inputs)
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
+
+    def run(x: np.ndarray) -> np.ndarray:
+        with torch.no_grad():
+            return model(torch.from_numpy(x)).numpy()
+
+    return encoder, run
+
+
+def load_onnx(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarray]]:
+    import onnxruntime as ort
+
+    session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    encoder = SpikeEncoder(**json.loads(session.get_modelmeta().custom_metadata_map["encoder"]))
+    return encoder, lambda x: session.run(None, {"spikes_in": x})[0]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--backend", choices=["torch", "onnx"], default="torch")
+    parser.add_argument("--model", help="model file (default: models/motion_snn.pt or .onnx)")
+    parser.add_argument("--source", choices=["mock", "socket"], default="mock")
+    parser.add_argument("--socket", default=EVENTS_SOCKET)
+    parser.add_argument("--windows", type=int, default=40, help="number of mock windows")
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args()
+
+    default_model = "motion_snn.pt" if args.backend == "torch" else "motion_snn.onnx"
+    model_path = args.model or os.path.join(MODELS_DIR, default_model)
+    encoder, run = (load_torch if args.backend == "torch" else load_onnx)(model_path)
+    print(f"{args.backend} backend, model {model_path}")
 
     if args.source == "mock":
         windows = mock_windows(encoder, args.windows, args.seed)
@@ -70,17 +102,19 @@ def main():
         windows = socket_windows(args.socket, encoder.window)
 
     seen = correct = 0
-    with torch.no_grad():
+    try:
         for events, t0, truth in windows:
-            spikes = model(encoder.encode(events, t0).unsqueeze(1))   # add batch dim: (time, 1, inputs)
-            pred = MotionSNN.predict(spikes).item()
-            counts = spikes.sum(dim=0).squeeze(0).int().tolist()
-            line = f"t={t0:10.1f}  events={len(events):4d}  spikes={counts}  -> {LABELS[pred]}"
+            spikes = run(encoder.encode(events, t0)[:, None, :])   # add batch dim: (time, 1, inputs)
+            counts = spikes.sum(axis=0)[0].astype(int)
+            pred = int(counts.argmax())
+            line = f"t={t0:14.1f}  events={len(events):4d}  spikes={counts.tolist()}  -> {LABELS[pred]}"
             if truth is not None:
                 seen += 1
                 correct += pred == truth
                 line += f"  (truth: {LABELS[truth]})"
-            print(line)
+            print(line, flush=True)
+    except KeyboardInterrupt:
+        pass
 
     if seen:
         print(f"accuracy on {seen} unseen windows: {correct / seen:.3f}")

@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <cstring>
 #include <signal.h>
+#include "../header/Utils.h"
 #include "../header/Constants.h"
 #include "../header/BluezClient.h"
 #include "../header/JsonHelper.h"
@@ -21,8 +22,13 @@ volatile sig_atomic_t SocketServer::g_stop = 0;
 
 SocketServer::SocketServer(const std::string &path) : sockPath(path) {
     g_stop = 0;
-    ::signal(SIGTERM, sigHandler);
-    ::signal(SIGINT, sigHandler);
+    // No SA_RESTART (which ::signal implies on glibc): accept() must fail with EINTR on Ctrl+C or
+    // a systemd stop, so run() sees g_stop instead of waiting for the next client
+    struct sigaction sa{};
+    sa.sa_handler = sigHandler;
+    sigemptyset(&sa.sa_mask);
+    ::sigaction(SIGTERM, &sa, nullptr);
+    ::sigaction(SIGINT, &sa, nullptr);
 }
 
 void SocketServer::run() {
@@ -33,6 +39,7 @@ void SocketServer::run() {
     if (fd < 0)
         throw std::runtime_error(SocketFailed);
 
+    ensureParentDirectory(sockPath);
     ::unlink(sockPath.c_str());
     std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
 

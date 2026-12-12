@@ -27,6 +27,7 @@ public:
 
 private:
     DBusConnection *sys;
+    void setDiscoveryFilter();
     bool isDeviceInterface(DBusMessageIter* ifaceEntry);
     std::string getObjectPath(DBusMessageIter* dictEntry);
     void extractDeviceProps(DBusMessageIter* propsIter, std::string& addr, std::string& name);
