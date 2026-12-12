@@ -52,7 +52,19 @@ sudo ./build/frankenRadio_daemon
 
 The daemon creates `/run/frankenRadio/` and both sockets, and logs every request and every
 event-stream client to the terminal. Ctrl+C stops it and removes the sockets. Optional
-arguments: `frankenRadio_daemon [command socket] [events socket]`.
+arguments: `frankenRadio_daemon [command socket] [events socket]`. Without the second one,
+the events socket goes in the same folder as the command socket. If the events socket can't
+be created, the daemon prints why and keeps running without the event stream.
+
+**Running without root (e.g. from CLion):** only root can create files in `/run`, so give
+your user the folder first. `/run` is cleared at every reboot, so repeat this after a restart:
+
+```bash
+sudo install -d -o "$USER" -g "$USER" /run/frankenRadio
+```
+
+Your user also needs permission to use Bluetooth over D-Bus; on Raspberry Pi OS that means
+being in the `bluetooth` group (`groups` lists yours).
 
 ### 3. Run the web app (second terminal)
 

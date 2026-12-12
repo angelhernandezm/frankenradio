@@ -37,18 +37,20 @@ void SocketServer::run() {
     auto fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
 
     if (fd < 0)
-        throw std::runtime_error(SocketFailed);
+        throw std::runtime_error(socketError(SocketFailed, sockPath));
 
     ensureParentDirectory(sockPath);
     ::unlink(sockPath.c_str());
     std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
 
     if (::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
+        auto error = socketError(BindFailed, sockPath);
         ::close(fd);
-        throw std::runtime_error(BindFailed);
+        throw std::runtime_error(error);
     }
 
     ::listen(fd, 8);
+    std::cerr << "[daemon] listening for commands on " << sockPath << "\n";
     BluezClient bt;
 
     while (!g_stop) {

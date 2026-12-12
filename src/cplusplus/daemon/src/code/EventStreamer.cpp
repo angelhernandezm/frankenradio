@@ -72,15 +72,16 @@ void EventStreamer::start() {
     listenFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 
     if (listenFd < 0)
-        throw std::runtime_error(SocketFailed);
+        throw std::runtime_error(socketError(SocketFailed, sockPath));
 
     ::unlink(sockPath.c_str());
     std::strncpy(addr.sun_path, sockPath.c_str(), sizeof(addr.sun_path) - 1);
 
     if (::bind(listenFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
+        auto error = socketError(BindFailed, sockPath);
         ::close(listenFd);
         listenFd = -1;
-        throw std::runtime_error(BindFailed);
+        throw std::runtime_error(error);
     }
 
     // Read-only feed of hashed device ids, so any local user (e.g. the web app or infer.py) may listen
