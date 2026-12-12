@@ -1,21 +1,22 @@
 # /etc/systemd/system/frankenRadio-daemon.service
 [Unit]
-Description=Bluetooth control daemon (BlueZ + Unix socket)
+Description=Bluetooth control daemon (BlueZ + Unix sockets)
 After=bluetooth.service
 Requires=bluetooth.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/frankenRadio_daemon /run/frankenRadio/frankenRadio_daemon.sock
+# Arguments: command socket (web app), events socket (Bluetooth events for the SNN)
+ExecStart=/usr/local/bin/frankenRadio_daemon /run/frankenRadio/frankenRadio_daemon.sock /run/frankenRadio/frankenRadio_events.sock
 Restart=on-failure
 User=root
 Group=root
-RuntimeDirectory=bt-daemon
+# Creates /run/frankenRadio, where both sockets live
+RuntimeDirectory=frankenRadio
 RuntimeDirectoryMode=0755
-# Ensure the socket is accessible to the web app user (e.g., www-data)
-ExecStartPost=/bin/chmod 660 /run/frankenRadio/frankenRadio_daemon.sock
-ExecStartPost=/bin/chown www-data:www-data /run/frankenRadio/frankenRadio_daemon.sock
+# Let the web app user (e.g., www-data) use the command socket. The daemon creates the socket
+# just after starting, so wait for it. The events socket is world-readable already.
+ExecStartPost=/bin/sh -c 'for i in $$(seq 50); do [ -S /run/frankenRadio/frankenRadio_daemon.sock ] && break; sleep 0.1; done; chown root:www-data /run/frankenRadio/frankenRadio_daemon.sock && chmod 660 /run/frankenRadio/frankenRadio_daemon.sock'
 
 [Install]
 WantedBy=multi-user.target
-

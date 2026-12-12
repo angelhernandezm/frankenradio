@@ -33,7 +33,35 @@ BluezClient::~BluezClient() {
     }
 }
 
+// Asks BlueZ to report every advertisement (DuplicateData). With a discovery filter set, BlueZ
+// also reports small RSSI changes, which the event stream needs. If it fails, discovery still
+// works with BlueZ's defaults, just with fewer RSSI updates.
+void BluezClient::setDiscoveryFilter() {
+    auto fill = [](DBusMessage *msg) {
+        DBusMessageIter iter, dict, entry, variant;
+        const char *key = DuplicateDataFilter;
+        dbus_bool_t enabled = TRUE;
+        dbus_message_iter_init_append(msg, &iter);
+        dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, ContainedSignature, &dict);
+        dbus_message_iter_open_container(&dict, DBUS_TYPE_DICT_ENTRY, nullptr, &entry);
+        dbus_message_iter_append_basic(&entry, DBUS_TYPE_STRING, &key);
+        dbus_message_iter_open_container(&entry, DBUS_TYPE_VARIANT, DBUS_TYPE_BOOLEAN_AS_STRING, &variant);
+        dbus_message_iter_append_basic(&variant, DBUS_TYPE_BOOLEAN, &enabled);
+        dbus_message_iter_close_container(&entry, &variant);
+        dbus_message_iter_close_container(&dict, &entry);
+        dbus_message_iter_close_container(&iter, &dict);
+    };
+
+    try {
+        auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, SetDiscoveryFilterMethodName, fill);
+        dbus_message_unref(reply);
+    } catch (const std::exception &e) {
+        std::cerr << "[daemon] SetDiscoveryFilter failed, using BlueZ defaults: " << e.what() << "\n";
+    }
+}
+
 std::string BluezClient::startDiscovery() {
+    setDiscoveryFilter();
     auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, DiscoveryMethodName);
     dbus_message_unref(reply);
     return JsonHelper::jsonKV({{Status, Ok}});

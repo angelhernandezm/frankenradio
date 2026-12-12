@@ -7,10 +7,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DBUS REQUIRED dbus-1)
+find_package(Threads REQUIRED)
 
 add_executable(frankenRadio_daemon
         src/code/BlueZClient.cpp
         src/code/DbusCore.cpp
+        src/code/EventStreamer.cpp
         src/code/JsonHelper.cpp
         src/code/main.cpp
         src/code/SocketServer.cpp
@@ -21,9 +23,10 @@ add_executable(frankenRadio_daemon
         src/header/Constants.h
         src/header/Utils.h
         src/header/DbusCore.h
+        src/header/EventStreamer.h
 )
 
 target_include_directories(frankenRadio_daemon PRIVATE ${DBUS_INCLUDE_DIRS} src)
-target_link_libraries(frankenRadio_daemon PRIVATE ${DBUS_LIBRARIES})
+target_link_libraries(frankenRadio_daemon PRIVATE ${DBUS_LIBRARIES} Threads::Threads)
 target_compile_options(frankenRadio_daemon PRIVATE ${DBUS_CFLAGS_OTHER})
 
