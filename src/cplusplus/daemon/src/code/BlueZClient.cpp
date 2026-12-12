@@ -4,6 +4,7 @@
   Description: BlueZ CLient (Integration with bluetooth) - Implementation
 */
 
+#include <cstdint>
 #include <iostream>
 #include <string.h>
 #include "../header/JsonHelper.h"
