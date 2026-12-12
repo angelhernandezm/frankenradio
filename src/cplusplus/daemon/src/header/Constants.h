@@ -34,6 +34,22 @@ inline const char* IFaceRead = "org.bluez.GattCharacteristic1";
 inline const char* GetManagedObjectMethodName = "GetManagedObjects";
 inline const char* IFaceObjectManager = "org.freedesktop.DBus.ObjectManager";
 
+/*****************/
+/* EventStreamer */
+/*****************/
+inline const char* EventAdded = "added";
+inline const char* EventRssi = "rssi";
+inline const char* PropertyRssi = "RSSI";
+inline const char* DevicePathMarker = "dev_";
+inline const char* DuplicateDataFilter = "DuplicateData";
+inline const char* InterfacesAddedSignal = "InterfacesAdded";
+inline const char* PropertiesChangedSignal = "PropertiesChanged";
+inline const char* IFaceProperties = "org.freedesktop.DBus.Properties";
+inline const char* SetDiscoveryFilterMethodName = "SetDiscoveryFilter";
+inline const char* EventsSocketName = "/run/frankenRadio/frankenRadio_events.sock";
+inline const char* InterfacesAddedMatch = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'";
+inline const char* PropertiesChangedMatch = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'";
+
 /***************/
 /* JsonHelper */
 /***************/

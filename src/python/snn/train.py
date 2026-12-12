@@ -8,6 +8,7 @@ import argparse
 import os
 import random
 
+import numpy as np
 import torch
 from torch.utils.data import TensorDataset, DataLoader, random_split
 import snntorch.functional as SF
@@ -29,7 +30,7 @@ def build_dataset(samples: int, encoder: SpikeEncoder, seed: int) -> TensorDatas
         xs.append(encoder.encode(rng.choice(rooms).window(label, encoder.window), t0=0.0))
         ys.append(label)
 
-    return TensorDataset(torch.stack(xs), torch.tensor(ys))
+    return TensorDataset(torch.from_numpy(np.stack(xs)), torch.tensor(ys))
 
 
 def main():

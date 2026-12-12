@@ -1,2 +1,149 @@
-# frankenradio
-A Frankenstein like radio
+# FrankenRadio
+
+A Frankenstein-like radio: parts that were never designed to work together (Linux daemons,
+BlueZ, D-Bus, C++ hardware control, a Python web app, UNIX sockets and a spiking neural
+network) assembled into one working system on a Raspberry Pi.
+
+FrankenRadio has two jobs:
+
+1. **Radio and Bluetooth control** (in progress): discover, connect to and talk to Bluetooth
+   devices from a web page, as the base for a low-cost radio for underserved communities.
+2. **A live Bluetooth event feed for local AI**: the daemon streams every Bluetooth
+   advertisement it hears, and a spiking neural network on the same Pi uses the changes in
+   signal strength to detect people moving in the room. No camera, no cloud.
+
+Both share one daemon, which owns the Bluetooth hardware, and each use has its own socket,
+so neither gets in the other's way.
+
+```
+                       ┌──────────────────── C++ daemon (root) ─────────────────────┐
+  BlueZ ◄── D-Bus ───► │ SocketServer   main thread   requests ◄─► web app (Flask)  │ ◄── browser
+ (Bluetooth)           │ EventStreamer  own thread    events   ──► spiking network  │
+                       └────────────────────────────────────────────────────────────┘
+          /run/frankenRadio/frankenRadio_daemon.sock   (commands, request/response)
+          /run/frankenRadio/frankenRadio_events.sock   (events, one JSON line each)
+```
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/cplusplus/daemon/` | The daemon: BlueZ over D-Bus, the command socket, the event stream, the systemd unit |
+| `src/python/WebApp/` | Flask web app: start/stop discovery, list and connect to devices, GATT read/write |
+| `src/python/snn/` | Spiking neural network for motion sensing: training, ONNX export, live inference ([README](src/python/snn/README.md)) |
+
+## Build and run on the Raspberry Pi
+
+### 1. Build the daemon
+
+```bash
+sudo apt install -y build-essential cmake pkg-config libdbus-1-dev bluez
+cd src/cplusplus/daemon
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+### 2. Run it
+
+```bash
+sudo systemctl start bluetooth
+sudo ./build/frankenRadio_daemon
+```
+
+The daemon creates `/run/frankenRadio/` and both sockets, and logs every request and every
+event-stream client to the terminal. Ctrl+C stops it and removes the sockets. Optional
+arguments: `frankenRadio_daemon [command socket] [events socket]`.
+
+### 3. Run the web app (second terminal)
+
+When the daemon runs by hand as root, let your user reach the command socket first:
+
+```bash
+sudo chmod 666 /run/frankenRadio/frankenRadio_daemon.sock
+cd src/python/WebApp
+python3 -m venv venv && source venv/bin/activate
+pip install flask flask-cors
+python app.py
+```
+
+Open `http://<pi-ip>:5000` (`hostname -I` shows the address), then **Start Discovery**,
+**List Devices** and **Connect**. The web app runs Flask in debug mode on all interfaces,
+so only run it on a network you trust.
+
+### 4. Watch the event stream, or run the SNN on it (third terminal)
+
+With discovery running:
+
+```bash
+socat - UNIX-CONNECT:/run/frankenRadio/frankenRadio_events.sock     # raw events
+python src/python/snn/infer.py --source socket --backend onnx       # live predictions
+```
+
+See the [SNN README](src/python/snn/README.md) for training and the ONNX model.
+
+### 5. Install as a service (optional)
+
+```bash
+sudo cp build/frankenRadio_daemon /usr/local/bin/
+sudo cp src/frankenRadio-daemon.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now frankenRadio-daemon
+```
+
+The unit gives the command socket to the `www-data` group; change that to the user the
+web app runs as.
+
+## Socket protocols
+
+**Command socket** (`frankenRadio_daemon.sock`): connect, send one command, close the write
+side, read one JSON reply.
+
+| Command | Reply |
+|---|---|
+| `cmd=ping` | `{"status":"pong"}` |
+| `cmd=start_discovery` / `cmd=stop_discovery` | `{"status":"ok"}` |
+| `cmd=list_devices` | `[{"path":"/org/bluez/hci0/dev_…","address":"…","name":"…"}, …]` |
+| `cmd=connect path=<device path>` | `{"status":"ok"}` |
+| `cmd=gatt_read char_path=<path>` | `{"value_hex":"…"}` |
+| `cmd=gatt_write char_path=<path> hex=<bytes>` | `{"status":"ok"}` |
+
+**Events socket** (`frankenRadio_events.sock`): connect and read; the daemon writes one JSON
+object per line while discovery is running, to every connected client:
+
+```json
+{"t":1765512000.123,"dev":"a3f9c01b22de","event":"rssi","rssi":-67}
+```
+
+| Field | Meaning |
+|---|---|
+| `t` | Time the daemon received it, in seconds since the Unix epoch |
+| `dev` | Salted hash of the device address. The raw MAC is never streamed, and the salt changes every time the daemon starts |
+| `event` | `added` (BlueZ saw the device for the first time) or `rssi` (a new signal-strength reading) |
+| `rssi` | Signal strength in dBm |
+
+Start discovery sets BlueZ's `DuplicateData` discovery filter, so BlueZ reports every
+advertisement rather than only the first one from each device.
+
+## Testing without Bluetooth hardware
+
+`src/python/snn/fake_bluez.py` stands in for BlueZ on a private D-Bus (Linux only), and
+plays a simulated room as real BlueZ signals, so the whole chain can run on any Linux machine:
+
+```bash
+pip install dbus-fast
+export DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)
+cd src/python/snn && python fake_bluez.py &
+../../cplusplus/daemon/build/frankenRadio_daemon /tmp/fr/cmd.sock /tmp/fr/events.sock &
+python -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/tmp/fr/cmd.sock'); s.sendall(b'cmd=start_discovery'); s.shutdown(socket.SHUT_WR); print(s.recv(100))"
+python infer.py --source socket --backend onnx --socket /tmp/fr/events.sock
+```
+
+`fake_bluez.py` prints which windows are `empty` and which are `motion`, to compare with
+the predictions.
+
+## Status
+
+- Done: Bluetooth discovery, connect and GATT from the web app; the event stream; the
+  motion SNN trained on simulated data, with an ONNX version for the Pi.
+- Next: record labelled data in a real room and retrain; show the live motion
+  predictions in the web app; the radio itself.

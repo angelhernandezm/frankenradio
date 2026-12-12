@@ -1,2 +1,6 @@
 torch
 snntorch
+numpy
+onnx
+onnxscript
+onnxruntime
