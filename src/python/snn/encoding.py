@@ -1,5 +1,5 @@
 """
-Turns a window of BLE events into a spike tensor of shape (num_steps, num_inputs).
+Turns a window of BLE events into a spike array of shape (num_steps, num_inputs).
 
 Each device is mapped (by its hashed address) to one of `num_slots` slots, and
 each slot has three input neurons:
@@ -9,9 +9,11 @@ each slot has three input neurons:
 
 The baseline is a running average per device. Comparing against it, and not
 against the previous reading, keeps ordinary +/-1 dB noise from producing spikes.
+
+Plain NumPy, so inference with ONNX Runtime (e.g. on the Pi) doesn't need PyTorch.
 """
 
-import torch
+import numpy as np
 
 from events import Event
 
@@ -39,9 +41,9 @@ class SpikeEncoder:
     def reset(self):
         self.baseline.clear()
 
-    def encode(self, events: list[Event], t0: float) -> torch.Tensor:
+    def encode(self, events: list[Event], t0: float) -> np.ndarray:
         """Encode events in [t0, t0 + window). Baselines carry over between calls."""
-        spikes = torch.zeros(self.num_steps, self.num_inputs)
+        spikes = np.zeros((self.num_steps, self.num_inputs), dtype=np.float32)
         step_len = self.window / self.num_steps
 
         for e in events:
