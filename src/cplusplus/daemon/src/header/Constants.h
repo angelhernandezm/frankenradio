@@ -46,7 +46,7 @@ inline const char* InterfacesAddedSignal = "InterfacesAdded";
 inline const char* PropertiesChangedSignal = "PropertiesChanged";
 inline const char* IFaceProperties = "org.freedesktop.DBus.Properties";
 inline const char* SetDiscoveryFilterMethodName = "SetDiscoveryFilter";
-inline const char* EventsSocketName = "/run/frankenRadio/frankenRadio_events.sock";
+inline const char* EventsSocketFile = "frankenRadio_events.sock"; // created next to the command socket
 inline const char* InterfacesAddedMatch = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'";
 inline const char* PropertiesChangedMatch = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'";
 
