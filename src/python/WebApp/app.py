@@ -2,6 +2,8 @@ import sys
 import subprocess
 import socket
 import os
+import threading
+import time
 
 # Required to use the right VENV
 VENV_PATH = os.path.join(os.path.dirname(__file__), "venv")
@@ -44,9 +46,55 @@ if not running_under_pycharm():
 else:
     print("[python] Skipping venv creation under PyCharm debugger")
 
-from flask import Flask, render_template, request, Response
+from flask import Flask, jsonify, render_template, request, Response
 
 SOCKET_PATH = "/run/frankenRadio/frankenRadio_daemon.sock"
+
+# Live motion predictions (optional): the spiking network in ../snn classifies every 5-second
+# window of the daemon's event stream. Needs numpy + onnxruntime and ../snn/models/motion_snn.onnx;
+# without them the page says why, and the radio controls work as before.
+SNN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "snn"))
+MOTION_MODEL = os.path.join(SNN_DIR, "models", "motion_snn.onnx")
+EVENTS_SOCKET_PATH = os.path.join(os.path.dirname(SOCKET_PATH), "frankenRadio_events.sock")
+MOTION_HISTORY = 12  # windows kept for the page's timeline (one minute)
+
+motion_lock = threading.Lock()
+motion = {"status": "starting", "detail": "", "latest": None, "history": []}
+
+
+def set_motion(status, detail=""):
+    with motion_lock:
+        motion["status"], motion["detail"] = status, detail
+
+
+def motion_monitor():
+    try:
+        sys.path.insert(0, SNN_DIR)
+        from events import LABELS
+        from infer import load_onnx, socket_windows
+        encoder, run = load_onnx(MOTION_MODEL)
+        motion["window"] = encoder.window
+    except Exception as e:  # missing packages or model: report it and leave the rest of the app alone
+        set_motion("unavailable", f"model not loaded ({e}); see src/python/snn/README.md")
+        return
+
+    while True:
+        try:
+            encoder.reset()
+            set_motion("waiting", "connected to the event stream; start discovery to see predictions")
+            for events, t0, _ in socket_windows(EVENTS_SOCKET_PATH, encoder.window):
+                spikes = run(encoder.encode(events, t0)[:, None, :])
+                counts = [int(c) for c in spikes.sum(axis=0)[0]]
+                window = {"time": t0, "label": LABELS[counts.index(max(counts))],
+                          "spikes": counts, "events": len(events)}
+                with motion_lock:
+                    motion["status"], motion["detail"], motion["latest"] = "running", "", window
+                    motion["history"] = (motion["history"] + [window])[-MOTION_HISTORY:]
+            set_motion("unavailable", "the daemon closed the event stream")
+        except OSError as e:
+            set_motion("unavailable", f"no event stream at {EVENTS_SOCKET_PATH} ({e.strerror or e}); is the daemon running?")
+        time.sleep(5)  # retry: the daemon may be starting or restarting
+
 
 def call_daemon(payload: str, args: str, timeout=5):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -99,6 +147,14 @@ def daemon_command():
     except Exception as e:
         return Response('{"error": "%s"}' % str(e), mimetype="application/json", status=500)
 
+# Latest motion prediction and the last minute of windows, polled by the page
+@app.route("/api/motion")
+def motion_status():
+    with motion_lock:
+        return jsonify(dict(motion, now=time.time()))
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True) # Access it from anywhere (localhost and wi-fi)
-    # app.run(debug=True) # Bind to localhost
+    threading.Thread(target=motion_monitor, daemon=True).start()
+    # Debug mode is off: with host 0.0.0.0, Flask's debugger would let anyone on the network run code on the Pi
+    app.run(host="0.0.0.0", port=5000) # Access it from anywhere (localhost and wi-fi)
+    # app.run(debug=True) # Debugging: bind to localhost only

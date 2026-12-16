@@ -14,3 +14,32 @@ button:hover {
     background: #005a9e;
 }
 
+
+#motionPanel {
+    display: inline-block;
+    min-width: 360px;
+    padding: 16px 24px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+.motion-state {
+    font-size: 1.6em;
+    font-weight: bold;
+}
+.motion-state.motion { color: #c0392b; }
+.motion-state.empty { color: #1e8449; }
+.motion-state.idle { color: #888; }
+.motion-detail {
+    margin: 8px 0 12px;
+    color: #555;
+    font-size: 0.9em;
+}
+.motion-timeline .tick {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    margin: 0 2px;
+    border-radius: 4px;
+}
+.tick.motion { background: #c0392b; }
+.tick.empty { background: #27ae60; }

@@ -1,7 +1,13 @@
 """
-Train MotionSNN on mock BLE windows.
+Train MotionSNN on simulated BLE windows, real recordings (record.py), or both.
 
-    python train.py --samples 2000 --epochs 15
+    python train.py                                       # simulated room only
+    python train.py --recordings recordings/              # your real room only
+    python train.py --recordings recordings/ --samples 2000   # both
+
+Simulated windows are split 80/20 at random. Real recordings are split in time order:
+the last 20% of each recording is the validation set, so the model is checked on
+minutes it never trained on, not on near-copies of its training windows.
 """
 
 import argparse
@@ -10,12 +16,13 @@ import random
 
 import numpy as np
 import torch
-from torch.utils.data import TensorDataset, DataLoader, random_split
+from torch.utils.data import ConcatDataset, TensorDataset, DataLoader, random_split
 import snntorch.functional as SF
 
 from encoding import SpikeEncoder
-from events import MockBleEnvironment, EMPTY, MOTION
+from events import MockBleEnvironment, EMPTY, MOTION, LABELS
 from model import MotionSNN
+from recordings import load_recording, recording_files
 
 
 def build_dataset(samples: int, encoder: SpikeEncoder, seed: int) -> TensorDataset:
@@ -33,9 +40,29 @@ def build_dataset(samples: int, encoder: SpikeEncoder, seed: int) -> TensorDatas
     return TensorDataset(torch.from_numpy(np.stack(xs)), torch.tensor(ys))
 
 
+def tensors(xs: list[np.ndarray], ys: list[int]) -> TensorDataset:
+    return TensorDataset(torch.from_numpy(np.stack(xs)), torch.tensor(ys))
+
+
+def real_datasets(paths: list[str], encoder: SpikeEncoder) -> tuple[list[TensorDataset], list[TensorDataset]]:
+    train, val = [], []
+    for path in recording_files(paths):
+        xs, ys = load_recording(path, encoder)
+        cut = int(0.8 * len(xs))
+        counts = ", ".join(f"{LABELS[k]} {ys.count(k)}" for k in LABELS)
+        print(f"{os.path.basename(path)}: {len(xs)} labelled windows ({counts})")
+        if cut and cut < len(xs):
+            train.append(tensors(xs[:cut], ys[:cut]))
+            val.append(tensors(xs[cut:], ys[cut:]))
+        elif xs:
+            train.append(tensors(xs, ys))   # too short to split: train on all of it
+    return train, val
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--samples", type=int, default=2000)
+    parser.add_argument("--samples", type=int, help="simulated windows (default: 2000, or 0 with --recordings)")
+    parser.add_argument("--recordings", nargs="+", help="recording files or folders from record.py")
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=2e-3)
@@ -46,11 +73,21 @@ def main():
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     encoder = SpikeEncoder()
-    dataset = build_dataset(args.samples, encoder, args.seed)
+    samples = args.samples if args.samples is not None else (0 if args.recordings else 2000)
+    train_parts, val_parts = real_datasets(args.recordings, encoder) if args.recordings else ([], [])
 
-    train_size = int(0.8 * len(dataset))
-    train_ds, val_ds = random_split(dataset, [train_size, len(dataset) - train_size],
-                                    generator=torch.Generator().manual_seed(args.seed))
+    if samples:
+        simulated = build_dataset(samples, encoder, args.seed)
+        train_size = int(0.8 * samples)
+        sim_train, sim_val = random_split(simulated, [train_size, samples - train_size],
+                                          generator=torch.Generator().manual_seed(args.seed))
+        train_parts.append(sim_train)
+        val_parts.append(sim_val)
+
+    if not train_parts or not val_parts:
+        raise SystemExit("not enough labelled windows to train and validate; record for longer")
+    train_ds, val_ds = ConcatDataset(train_parts), ConcatDataset(val_parts)
+    print(f"training on {len(train_ds)} windows, validating on {len(val_ds)}")
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False)
 
