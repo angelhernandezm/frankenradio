@@ -1,0 +1,5 @@
+flask
+flask-cors
+# Optional, for the live "Room activity" panel (plus ../snn/models/motion_snn.onnx)
+numpy
+onnxruntime
