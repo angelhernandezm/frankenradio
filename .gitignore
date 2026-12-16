@@ -7,3 +7,9 @@ __pycache__/
 # C++ build output (CMake, CLion)
 build/
 cmake-build-*/
+
+# Created by the web app on first run
+src/python/WebApp/venv/
+
+# Your room's recordings (record.py): keep them private
+src/python/snn/recordings/
