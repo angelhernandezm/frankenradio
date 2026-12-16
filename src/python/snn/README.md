@@ -28,9 +28,11 @@ BlueZ ─► daemon ─► events socket ─► spike encoding ─► spiking ne
 | `events.py` | `Event` type, MAC hashing, and `MockBleEnvironment`, a simulated room used for training until real data exists |
 | `encoding.py` | `SpikeEncoder`: events → spike array `(time_steps, inputs)`, in NumPy |
 | `model.py` | `MotionSNN`: two layers of Leaky Integrate-and-Fire neurons (snnTorch) |
-| `train.py` | Trains on simulated data (80/20 train/validation split) and saves `models/motion_snn.pt` |
+| `record.py` | Records the live event stream on the Pi, labelled `empty` or `motion` as you go, into `recordings/` |
+| `recordings.py` | Turns recordings into labelled 5-second training windows |
+| `train.py` | Trains on simulated data, your recordings, or both, and saves `models/motion_snn.pt` |
 | `export_onnx.py` | Exports the trained network to `models/motion_snn.onnx`, and checks it fires exactly like the original |
-| `infer.py` | Runs the model, with PyTorch or ONNX Runtime, on the simulated room or on the daemon's live event stream |
+| `infer.py` | Runs the model, with PyTorch or ONNX Runtime, on the simulated room or on the daemon's live event stream (the web app's Room activity panel uses it too) |
 | `fake_bluez.py` | Stands in for BlueZ on a private D-Bus, to test the daemon and the SNN without Bluetooth hardware (Linux) |
 
 ## 1. Train and export (PC)
@@ -67,6 +69,52 @@ t=  1765512552.9  events=  89  spikes=[10, 36]  -> motion
 
 - `events`: Bluetooth readings in that window
 - `spikes=[empty, motion]`: how often each output neuron fired; the one that fired most is the prediction
+
+The web app shows the same predictions in its **Room activity** panel (see the main README).
+
+## 3. Record your room and retrain
+
+The model starts out trained on the simulator. To teach it your room, record the live
+event stream on the Pi while you note what is happening. With the daemon running and
+discovery started:
+
+```bash
+python record.py
+```
+
+Then type a letter and Enter whenever the situation changes:
+
+| Key | Label | When |
+|---|---|---|
+| `e` | empty | Nobody moving: leave the room, or sit still |
+| `m` | motion | Walk around, crossing between the Pi and the devices near it |
+| `n` | none | Anything in between (walking back to the keyboard); not used for training |
+| `q` | | Stop and save |
+
+Pressing Enter on its own shows how many events each label has. Alternatively, record one
+label for a fixed time, with no typing: `python record.py --label empty --minutes 10`.
+
+Aim for at least 10 minutes of each label, in blocks of a few minutes, ideally over more
+than one session (different times of day, doors open or closed). Recordings go to
+`recordings/<date>-<time>.jsonl`, which git ignores.
+
+Copy `recordings/` to the PC, then:
+
+```bash
+python train.py --recordings recordings/                  # your room only
+python train.py --recordings recordings/ --samples 2000   # your room plus the simulator
+python export_onnx.py                                     # new motion_snn.onnx for the Pi
+```
+
+`train.py` uses only 5-second windows where every event has the same label (`empty` or
+`motion`), and validates on **the last 20% of each recording**: minutes the model never
+trained on. A random split would put near-identical neighbouring windows in both sets and
+make the accuracy look better than it is. Copy the new `motion_snn.onnx` to the Pi and
+restart the web app.
+
+As a check, practice recordings made from the simulator (12 minutes each, about 370
+labelled windows in total) trained to about 88% validation accuracy, so expect the
+accuracy to rise with more recording time.
 
 ## How the ONNX model is built
 
@@ -130,15 +178,15 @@ real daemon, the event stream and the ONNX model classified 7 of 7 windows corre
 
 This sees your neighbours' devices too. The daemon never streams raw MAC addresses, only
 a salted hash that changes every time it starts, and only per-slot spike patterns reach
-the model. Don't publish raw captures. Phones also rotate their MAC addresses every few
+the model. Don't publish raw captures: `recordings/` is git-ignored for that reason. Phones also rotate their MAC addresses every few
 minutes, so think of a "device" as something short-lived, not as a person.
 
 ## Limitations and next steps
 
-The model is trained only on simulated data, so the 95% figure describes the simulator,
-not a real room. Next:
+Until it is retrained on recordings, the model knows only the simulator, so the 95%
+figure describes the simulator, not a real room. Next:
 
-1. Record real windows on the Pi, noting when someone walks through, and retrain.
+1. Record your room with `record.py` and retrain (see above).
 2. Compare with a simple baseline, such as a threshold on the "below" spike count.
 3. BlueZ only reports an RSSI change when the value actually changes, so the "advert"
    neurons may fire less often than in the simulator. Real data will show how much that matters.

@@ -27,6 +27,13 @@
 
 <p id="output"></p>
 
+<h2>Room activity</h2>
+<div id="motionPanel">
+    <div id="motionState" class="motion-state idle">Starting...</div>
+    <div id="motionDetail" class="motion-detail"></div>
+    <div id="motionTimeline" class="motion-timeline" title="Last minute, oldest on the left"></div>
+</div>
+
 <script>
     // Show/hide textbox based on selected command
     document.getElementById("SocketCommands").addEventListener("change", function () {
@@ -54,6 +61,44 @@
         const data = await response.json();
         document.getElementById("output").innerText = JSON.stringify(data, null, 2);
     }
+
+    // Live motion predictions from the spiking network, refreshed every 2 seconds
+    async function refreshMotion() {
+        const state = document.getElementById("motionState");
+        const detail = document.getElementById("motionDetail");
+        const timeline = document.getElementById("motionTimeline");
+
+        try {
+            const m = await (await fetch("/api/motion")).json();
+            const latest = m.latest;
+            const age = latest ? m.now - (latest.time + (m.window || 5)) : null;
+
+            if (m.status === "running" && age < 15) {
+                state.textContent = latest.label === "motion" ? "Motion detected" : "Room is still";
+                state.className = "motion-state " + latest.label;
+                detail.textContent = `${latest.events} Bluetooth readings in the last window · ` +
+                    `output spikes: empty ${latest.spikes[0]}, motion ${latest.spikes[1]}`;
+            } else if (m.status === "running" || m.status === "waiting") {
+                state.textContent = "Waiting for Bluetooth events";
+                state.className = "motion-state idle";
+                detail.textContent = latest ? `No events for ${Math.round(age)} s. Is discovery running?` : m.detail;
+            } else {
+                state.textContent = "Motion detection unavailable";
+                state.className = "motion-state idle";
+                detail.textContent = m.detail;
+            }
+
+            timeline.innerHTML = m.history.map(w =>
+                `<span class="tick ${w.label}" title="${new Date(w.time * 1000).toLocaleTimeString()}: ${w.label}"></span>`
+            ).join("");
+        } catch (e) {
+            state.textContent = "Can't reach the web app";
+            state.className = "motion-state idle";
+        }
+    }
+
+    refreshMotion();
+    setInterval(refreshMotion, 2000);
 </script>
 
 </body>

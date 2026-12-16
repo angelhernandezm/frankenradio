@@ -68,19 +68,26 @@ being in the `bluetooth` group (`groups` lists yours).
 
 ### 3. Run the web app (second terminal)
 
-When the daemon runs by hand as root, let your user reach the command socket first:
+If the daemon runs as root (e.g. with `sudo`), let your user reach the command socket first
+with `sudo chmod 666 /run/frankenRadio/frankenRadio_daemon.sock`. Not needed when the daemon
+runs as your user.
 
 ```bash
-sudo chmod 666 /run/frankenRadio/frankenRadio_daemon.sock
 cd src/python/WebApp
 python3 -m venv venv && source venv/bin/activate
-pip install flask flask-cors
+pip install -r requirements.txt
 python app.py
 ```
 
 Open `http://<pi-ip>:5000` (`hostname -I` shows the address), then **Start Discovery**,
-**List Devices** and **Connect**. The web app runs Flask in debug mode on all interfaces,
-so only run it on a network you trust.
+**List Devices** and **Connect**.
+
+The page's **Room activity** panel shows the spiking network's live prediction ("Room is
+still" or "Motion detected") and a one-minute timeline, updated every 5 seconds while
+discovery runs. It needs `numpy` and `onnxruntime` (in `requirements.txt`) and the model at
+`src/python/snn/models/motion_snn.onnx`; without them, the panel says what's missing and
+the rest of the page works as usual. Flask runs without debug mode, since its debugger on
+`0.0.0.0` would let anyone on the network run code on the Pi.
 
 ### 4. Watch the event stream, or run the SNN on it (third terminal)
 
@@ -91,7 +98,7 @@ socat - UNIX-CONNECT:/run/frankenRadio/frankenRadio_events.sock     # raw events
 python src/python/snn/infer.py --source socket --backend onnx       # live predictions
 ```
 
-See the [SNN README](src/python/snn/README.md) for training and the ONNX model.
+See the [SNN README](src/python/snn/README.md) for recording your room, training and the ONNX model.
 
 ### 5. Install as a service (optional)
 
@@ -156,6 +163,6 @@ the predictions.
 ## Status
 
 - Done: Bluetooth discovery, connect and GATT from the web app; the event stream; the
-  motion SNN trained on simulated data, with an ONNX version for the Pi.
-- Next: record labelled data in a real room and retrain; show the live motion
-  predictions in the web app; the radio itself.
+  motion SNN with an ONNX version for the Pi; live predictions in the web app; a recorder
+  for labelled data from a real room.
+- Next: record a real room and retrain on it; the radio itself.
