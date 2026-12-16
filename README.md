@@ -56,11 +56,20 @@ arguments: `frankenRadio_daemon [command socket] [events socket]`. Without the s
 the events socket goes in the same folder as the command socket. If the events socket can't
 be created, the daemon prints why and keeps running without the event stream.
 
-**Running without root (e.g. from CLion):** only root can create files in `/run`, so give
-your user the folder first. `/run` is cleared at every reboot, so repeat this after a restart:
+**Running without root (e.g. from CLion):** only root can create folders in `/run`, and
+`/run` is emptied at every reboot. Otherwise the daemon stops with
+`can't create /run/frankenRadio (Permission denied)`. Give your user the folder now:
 
 ```bash
 sudo install -d -o "$USER" -g "$USER" /run/frankenRadio
+```
+
+and have systemd recreate it for your user at every boot, so you only do this once:
+
+```bash
+echo "d /run/frankenRadio 0755 $USER $USER -" | sudo tee /etc/tmpfiles.d/frankenradio.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/frankenradio.conf
+ls -ld /run/frankenRadio        # your user should be the owner
 ```
 
 Your user also needs permission to use Bluetooth over D-Bus; on Raspberry Pi OS that means
