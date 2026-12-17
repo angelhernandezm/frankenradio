@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+  File: index.html
+  Written by: Angel Hernandez
+  Description: FrankenRadio page: daemon commands, live room activity and the devices behind the motion
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
+-->
 <html>
 <head>
     <title>FrankenRadio v1.0</title>
@@ -34,14 +42,25 @@
     <div id="motionTimeline" class="motion-timeline" title="Last minute, oldest on the left"></div>
 </div>
 
+<h2>Devices behind the motion</h2>
+<textarea id="movedLog" class="moved-log" readonly rows="10"
+          placeholder="When motion is detected, the devices whose signal changed are listed here"></textarea>
+
 <script>
-    // Show/hide textbox based on selected command
+    /**
+     * Shows the device textbox only when the Connect command is selected.
+     */
     document.getElementById("SocketCommands").addEventListener("change", function () {
         const selected = this.value;
         const box = document.getElementById("connectBox");
         box.style.display = selected === "cmd=connect" ? "block" : "none";
     });
 
+    /**
+     * Sends the selected command to the daemon through the web app (with the device path, for
+     * Connect) and shows the JSON reply.
+     * @returns {Promise<void>}
+     */
     async function sendCommand() {
         const cmd = document.getElementById("SocketCommands").value;
         let payload = {command: cmd};
@@ -62,7 +81,11 @@
         document.getElementById("output").innerText = JSON.stringify(data, null, 2);
     }
 
-    // Live motion predictions from the spiking network, refreshed every 2 seconds
+    /**
+     * Polls /api/motion and updates the Room activity panel, its one-minute timeline and the
+     * devices box. Called every 2 seconds.
+     * @returns {Promise<void>}
+     */
     async function refreshMotion() {
         const state = document.getElementById("motionState");
         const detail = document.getElementById("motionDetail");
@@ -88,12 +111,36 @@
                 detail.textContent = m.detail;
             }
 
+            showMovedDevices(m.moved || []);
+
             timeline.innerHTML = m.history.map(w =>
                 `<span class="tick ${w.label}" title="${new Date(w.time * 1000).toLocaleTimeString()}: ${w.label}"></span>`
             ).join("");
         } catch (e) {
             state.textContent = "Can't reach the web app";
             state.className = "motion-state idle";
+        }
+    }
+
+    /**
+     * Shows one line per motion window with the named devices whose signal changed, newest at the
+     * bottom. Follows new lines unless you have scrolled up to read older ones.
+     * @param {Array<{time: number, names: string[], unnamed: number, error?: string}>} moved
+     *        Motion windows from /api/motion, oldest first.
+     */
+    function showMovedDevices(moved) {
+        const box = document.getElementById("movedLog");
+        const text = moved.map(w => {
+            const time = new Date(w.time * 1000).toLocaleTimeString();
+            const names = w.names.length ? w.names.join(", ") : "no named devices";
+            const unnamed = w.unnamed ? ` (+${w.unnamed} unnamed)` : "";
+            return `${time}  motion  ${names}${unnamed}${w.error ? "  [names unavailable: " + w.error + "]" : ""}`;
+        }).join("\n");
+
+        if (box.value !== text) {
+            const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 5;
+            box.value = text;
+            if (atBottom) box.scrollTop = box.scrollHeight;   // follow new lines unless you scrolled up
         }
     }
 
