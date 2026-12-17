@@ -1,7 +1,10 @@
 /*
-  File: BluezClient.cpp
+  File: BlueZClient.cpp
   Written by: Angel Hernandez
-  Description: BlueZ CLient (Integration with bluetooth) - Implementation
+  Description: BlueZ client (integration with Bluetooth through D-Bus) - Implementation
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #include <cstdint>
@@ -11,6 +14,10 @@
 #include "../header/BluezClient.h"
 #include "../header/DbusCore.h"
 
+/// <summary>
+/// Connects to the system D-Bus, where BlueZ publishes its API.
+/// </summary>
+/// <exception cref="std::runtime_error">Thrown when the system D-Bus is unreachable.</exception>
 BluezClient::BluezClient() {
     DBusError err;
     dbus_error_init(&err);
@@ -26,6 +33,9 @@ BluezClient::BluezClient() {
         throw std::runtime_error(UnableToConnectToDBus);
 }
 
+/// <summary>
+/// Releases the D-Bus connection.
+/// </summary>
 BluezClient::~BluezClient() {
     if (sys) {
         dbus_connection_unref(sys);
@@ -33,9 +43,13 @@ BluezClient::~BluezClient() {
     }
 }
 
-// Asks BlueZ to report every advertisement (DuplicateData). With a discovery filter set, BlueZ
-// also reports small RSSI changes, which the event stream needs. If it fails, discovery still
-// works with BlueZ's defaults, just with fewer RSSI updates.
+/// <summary>
+/// Asks BlueZ to report every advertisement (DuplicateData) during discovery.
+/// </summary>
+/// <remarks>
+/// With a discovery filter set, BlueZ also reports small RSSI changes, which the event stream needs.
+/// If the call fails, discovery still works with BlueZ's defaults, just with fewer RSSI updates.
+/// </remarks>
 void BluezClient::setDiscoveryFilter() {
     auto fill = [](DBusMessage *msg) {
         DBusMessageIter iter, dict, entry, variant;
@@ -60,6 +74,11 @@ void BluezClient::setDiscoveryFilter() {
     }
 }
 
+/// <summary>
+/// Starts Bluetooth discovery on the adapter (hci0), after setting the discovery filter.
+/// </summary>
+/// <returns>JSON <c>{"status":"ok"}</c>.</returns>
+/// <exception cref="std::runtime_error">Thrown when BlueZ rejects the call.</exception>
 std::string BluezClient::startDiscovery() {
     setDiscoveryFilter();
     auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, DiscoveryMethodName);
@@ -67,12 +86,22 @@ std::string BluezClient::startDiscovery() {
     return JsonHelper::jsonKV({{Status, Ok}});
 }
 
+/// <summary>
+/// Stops Bluetooth discovery on the adapter (hci0).
+/// </summary>
+/// <returns>JSON <c>{"status":"ok"}</c>.</returns>
+/// <exception cref="std::runtime_error">Thrown when BlueZ rejects the call.</exception>
 std::string BluezClient::stopDiscovery() {
     auto reply = DbusCore::call(sys, Bus, AdapterPath.c_str(), IFaceAdapter, StopDiscoveryMethodName);
     dbus_message_unref(reply);
     return JsonHelper::jsonKV({{Status, Ok}});
 }
 
+/// <summary>
+/// Reads the object path of a GetManagedObjects entry and moves the iterator past it.
+/// </summary>
+/// <param name="dictEntry">Iterator positioned at the entry's object path.</param>
+/// <returns>The object path, or an empty string if the entry has none.</returns>
 std::string BluezClient::getObjectPath(DBusMessageIter* dictEntry) {
     if (dbus_message_iter_get_arg_type(dictEntry) != DBUS_TYPE_OBJECT_PATH)
         return {};
@@ -84,6 +113,11 @@ std::string BluezClient::getObjectPath(DBusMessageIter* dictEntry) {
     return path ? path : EmptyString;
 }
 
+/// <summary>
+/// Checks whether an interface entry is org.bluez.Device1, moving the iterator past its name.
+/// </summary>
+/// <param name="ifaceEntry">Iterator positioned at the interface name.</param>
+/// <returns><c>true</c> for a Bluetooth device interface.</returns>
 bool BluezClient::isDeviceInterface(DBusMessageIter* ifaceEntry) {
     if (dbus_message_iter_get_arg_type(ifaceEntry) != DBUS_TYPE_STRING)
         return false;
@@ -95,6 +129,12 @@ bool BluezClient::isDeviceInterface(DBusMessageIter* ifaceEntry) {
     return ifaceName && std::string(ifaceName) == IFaceConnect;
 }
 
+/// <summary>
+/// Reads a device's Address and Name from its property dictionary.
+/// </summary>
+/// <param name="propsIter">Iterator over the device's a{sv} properties.</param>
+/// <param name="addr">Receives the device address, if present.</param>
+/// <param name="name">Receives the device name, if present.</param>
 void BluezClient::extractDeviceProps(DBusMessageIter* propsIter, std::string& addr, std::string& name) {
     while (dbus_message_iter_get_arg_type(propsIter) == DBUS_TYPE_DICT_ENTRY) {
         DBusMessageIter propEntry;
@@ -136,7 +176,11 @@ void BluezClient::extractDeviceProps(DBusMessageIter* propsIter, std::string& ad
     }
 }
 
-// Every device BlueZ knows about (named or not): path, address and name
+/// <summary>
+/// Lists every device BlueZ knows about, named or not.
+/// </summary>
+/// <returns>One map per device with its path, address and name (empty when the device has none).</returns>
+/// <exception cref="std::runtime_error">Thrown when the GetManagedObjects call fails.</exception>
 std::vector<std::map<std::string, std::string>> BluezClient::managedDevices() {
     DBusMessageIter iter;
     std::vector<std::map<std::string, std::string>> devs;
@@ -197,6 +241,10 @@ std::vector<std::map<std::string, std::string>> BluezClient::managedDevices() {
     return devs;
 }
 
+/// <summary>
+/// Lists the devices that have a name, for the web app's List Devices command.
+/// </summary>
+/// <returns>JSON array of <c>{"path","address","name"}</c> objects.</returns>
 std::string BluezClient::listDevices() {
     auto devCount = 0;
     std::vector<std::map<std::string, std::string>> devs;
@@ -213,7 +261,14 @@ std::string BluezClient::listDevices() {
     return JsonHelper::jsonArr(devs);
 }
 
-// Names and addresses for event-stream ids, given each id's device path (from EventStreamer)
+/// <summary>
+/// Turns event-stream ids back into device names and addresses.
+/// </summary>
+/// <param name="idPaths">Pairs of (event-stream id, BlueZ device path), as remembered by EventStreamer.</param>
+/// <returns>JSON array of <c>{"dev","address","name"}</c> objects, one per id. Address and name are empty for devices BlueZ has forgotten.</returns>
+/// <remarks>
+/// Names only travel over the local command socket, never in the event stream or recordings.
+/// </remarks>
 std::string BluezClient::resolveDevices(const std::vector<std::pair<std::string, std::string>> &idPaths) {
     std::map<std::string, std::map<std::string, std::string>> byPath;
     std::vector<std::map<std::string, std::string>> out;
@@ -234,6 +289,12 @@ std::string BluezClient::resolveDevices(const std::vector<std::pair<std::string,
     return JsonHelper::jsonArr(out);
 }
 
+/// <summary>
+/// Connects to a Bluetooth device.
+/// </summary>
+/// <param name="devicePath">The device's BlueZ object path, e.g. /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF.</param>
+/// <returns>JSON <c>{"status":"ok"}</c>.</returns>
+/// <exception cref="std::runtime_error">Thrown when BlueZ cannot connect.</exception>
 std::string BluezClient::connect(const std::string &devicePath) {
     auto reply = DbusCore::call(sys, Bus, devicePath.c_str(), IFaceConnect, ConnectMethodName);
     dbus_message_unref(reply);
@@ -241,6 +302,12 @@ std::string BluezClient::connect(const std::string &devicePath) {
     return JsonHelper::jsonKV({{Status, Ok}});
 }
 
+/// <summary>
+/// Reads the value of a GATT characteristic.
+/// </summary>
+/// <param name="charPath">The characteristic's BlueZ object path.</param>
+/// <returns>JSON <c>{"value_hex":"..."}</c> with the value as hexadecimal.</returns>
+/// <exception cref="std::runtime_error">Thrown when the read fails.</exception>
 std::string BluezClient::gattRead(const std::string &charPath) {
     auto fill = [](DBusMessage *msg) {
         DBusMessageIter iter;
@@ -269,6 +336,13 @@ std::string BluezClient::gattRead(const std::string &charPath) {
     return JsonHelper::jsonKV({{ValueHex, hex}});
 }
 
+/// <summary>
+/// Writes a value to a GATT characteristic.
+/// </summary>
+/// <param name="charPath">The characteristic's BlueZ object path.</param>
+/// <param name="hex">The bytes to write, as hexadecimal (e.g. 0A1B).</param>
+/// <returns>JSON <c>{"status":"ok"}</c>.</returns>
+/// <exception cref="std::runtime_error">Thrown when the hex string has an odd length or the write fails.</exception>
 std::string BluezClient::gattWrite(const std::string &charPath, const std::string &hex) {
     std::vector<uint8_t> bytes;
     if (hex.size() % 2 != 0)

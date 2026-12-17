@@ -1,4 +1,9 @@
-# CMakeLists.txt
+# File: CMakeLists.txt
+# Written by: Angel Hernandez
+# Description: Build for the FrankenRadio daemon (C++17, libdbus-1, threads)
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
 cmake_minimum_required(VERSION 3.15)
 project(frankenRadio_daemon LANGUAGES CXX)
 

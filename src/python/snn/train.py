@@ -1,3 +1,10 @@
+# File: train.py
+# Written by: Angel Hernandez
+# Description: Trains the motion SNN on simulated windows, real recordings, or both
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 Train MotionSNN on simulated BLE windows, real recordings (record.py), or both.
 
@@ -26,6 +33,16 @@ from recordings import load_recording, recording_files
 
 
 def build_dataset(samples: int, encoder: SpikeEncoder, seed: int) -> TensorDataset:
+    """Encode simulated windows from 20 different rooms, half empty and half motion on average.
+
+    Args:
+        samples: Number of windows.
+        encoder: The encoder.
+        seed: Random seed.
+
+    Returns:
+        The windows (batch, time, inputs) and their labels.
+    """
     rng = random.Random(seed)
     # Several rooms, so the model learns "motion" and not one room's layout
     rooms = [MockBleEnvironment(num_devices=rng.randint(4, 10), seed=seed + i) for i in range(20)]
@@ -41,10 +58,28 @@ def build_dataset(samples: int, encoder: SpikeEncoder, seed: int) -> TensorDatas
 
 
 def tensors(xs: list[np.ndarray], ys: list[int]) -> TensorDataset:
+    """Pack encoded windows and labels into a dataset.
+
+    Args:
+        xs: Spike arrays, (time, inputs) each.
+        ys: Labels.
+
+    Returns:
+        The dataset.
+    """
     return TensorDataset(torch.from_numpy(np.stack(xs)), torch.tensor(ys))
 
 
 def real_datasets(paths: list[str], encoder: SpikeEncoder) -> tuple[list[TensorDataset], list[TensorDataset]]:
+    """Load recordings, splitting each one in time order: the first 80% to train, the rest to validate.
+
+    Args:
+        paths: Recording files or folders.
+        encoder: The encoder.
+
+    Returns:
+        (training datasets, validation datasets), one of each per recording long enough to split.
+    """
     train, val = [], []
     for path in recording_files(paths):
         xs, ys = load_recording(path, encoder)
@@ -60,6 +95,7 @@ def real_datasets(paths: list[str], encoder: SpikeEncoder) -> tuple[list[TensorD
 
 
 def main():
+    """Parse the command line, train, report validation accuracy each epoch and save the model."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=int, help="simulated windows (default: 2000, or 0 with --recordings)")
     parser.add_argument("--recordings", nargs="+", help="recording files or folders from record.py")

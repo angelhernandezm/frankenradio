@@ -95,8 +95,16 @@ The page's **Room activity** panel shows the spiking network's live prediction (
 still" or "Motion detected") and a one-minute timeline, updated every 5 seconds while
 discovery runs. It needs `numpy` and `onnxruntime` (in `requirements.txt`) and the model at
 `src/python/snn/models/motion_snn.onnx`; without them, the panel says what's missing and
-the rest of the page works as usual. Flask runs without debug mode, since its debugger on
-`0.0.0.0` would let anyone on the network run code on the Pi.
+the rest of the page works as usual.
+
+Below it, the **Devices behind the motion** box adds a line for every window predicted as
+motion, with the names of the devices whose signal changed in that window, e.g.
+`07:42:13  motion  Living Room TV, Kitchen Speaker (+2 unnamed)`. Most Bluetooth
+advertisers broadcast no name, so they are counted as unnamed. The box scrolls, keeps the
+last 200 motion windows, and follows new lines unless you scroll up to read older ones.
+
+Flask runs without debug mode, since its debugger on `0.0.0.0` would let anyone on the
+network run code on the Pi.
 
 ### 4. Watch the event stream, or run the SNN on it (third terminal)
 
@@ -130,7 +138,8 @@ side, read one JSON reply.
 |---|---|
 | `cmd=ping` | `{"status":"pong"}` |
 | `cmd=start_discovery` / `cmd=stop_discovery` | `{"status":"ok"}` |
-| `cmd=list_devices` | `[{"path":"/org/bluez/hci0/dev_…","address":"…","name":"…"}, …]` |
+| `cmd=list_devices` | Devices that have a name: `[{"path":"/org/bluez/hci0/dev_…","address":"…","name":"…"}, …]` |
+| `cmd=resolve_devices ids=<id>,<id>…` | Names for event-stream ids: `[{"dev":"<id>","address":"…","name":"…"}, …]` (empty name and address for devices BlueZ has forgotten) |
 | `cmd=connect path=<device path>` | `{"status":"ok"}` |
 | `cmd=gatt_read char_path=<path>` | `{"value_hex":"…"}` |
 | `cmd=gatt_write char_path=<path> hex=<bytes>` | `{"status":"ok"}` |
@@ -167,11 +176,35 @@ python infer.py --source socket --backend onnx --socket /tmp/fr/events.sock
 ```
 
 `fake_bluez.py` prints which windows are `empty` and which are `motion`, to compare with
-the predictions.
+the predictions. It also publishes its room devices with names (Living Room TV, Kitchen
+Speaker, ...), so `list_devices`, `resolve_devices` and the web app's devices box can be
+tested too. Run the web app against these sockets by pointing `SOCKET_PATH` in `app.py`
+at `/tmp/fr/cmd.sock`, or run the daemon with the default `/run/frankenRadio` paths.
+
+## Privacy
+
+The daemon hears your neighbours' devices too. The event stream, and so the recordings and
+the model, only ever see a salted hash of each device address, and the salt changes every
+time the daemon starts. Device names reach the web page only through the local command
+socket (`resolve_devices`), for the devices behind a motion window, and are never written to
+recordings. `recordings/` is git-ignored; don't publish raw captures.
+
+## Code documentation
+
+Every source file starts with a header (file, author, description, license). C++ functions
+and classes are documented with XML comments (`/// <summary>`, `<param>`, `<returns>`,
+`<exception>`), Python functions and classes with docstrings (`Args:`, `Returns:`,
+`Raises:`), and the page's JavaScript with JSDoc.
 
 ## Status
 
 - Done: Bluetooth discovery, connect and GATT from the web app; the event stream; the
-  motion SNN with an ONNX version for the Pi; live predictions in the web app; a recorder
-  for labelled data from a real room.
+  motion SNN with an ONNX version for the Pi; live predictions in the web app, with the
+  names of the devices behind each motion; a recorder for labelled data from a real room.
+- Running on a Raspberry Pi with real Bluetooth, with the model still trained on the
+  simulated room.
 - Next: record a real room and retrain on it; the radio itself.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2025-2026 Angel Hernandez.

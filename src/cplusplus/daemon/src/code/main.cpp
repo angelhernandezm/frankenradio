@@ -1,3 +1,12 @@
+/*
+  File: main.cpp
+  Written by: Angel Hernandez
+  Description: Entry point: starts the Bluetooth event stream and the command socket server
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
+*/
+
 #include <iostream>
 #include <string>
 #include <syslog.h>
@@ -7,8 +16,13 @@
 #include "../header/SocketServer.h"
 #include "../header/Utils.h"
 
-// Usage: frankenRadio_daemon [command socket] [events socket]
-// Without an events socket path, it goes in the same directory as the command socket.
+/// <summary>
+/// Starts the daemon: the Bluetooth event stream (optional) and the command socket server.
+/// Usage: frankenRadio_daemon [command socket] [events socket]
+/// </summary>
+/// <param name="argc">Number of arguments.</param>
+/// <param name="argv">argv[1]: command socket path; argv[2]: events socket path (default: next to the command socket).</param>
+/// <returns>0 on a clean stop (Ctrl+C or SIGTERM), 1 if the daemon could not start.</returns>
 int main(int argc, char** argv) {
     const char* sock = SocketName;
 

@@ -2,6 +2,9 @@
   File: Constants.h
   Written by: Angel Hernandez
   Description: Constants used in the application
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #ifndef FRANKENRADIO_DAEMON_CONSTANTS_H

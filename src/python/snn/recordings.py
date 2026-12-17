@@ -1,3 +1,10 @@
+# File: recordings.py
+# Written by: Angel Hernandez
+# Description: Turns recordings made with record.py into labelled training windows
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 Turns recordings made with record.py into labelled training windows.
 
@@ -19,6 +26,14 @@ LABEL_IDS = {name: i for i, name in LABELS.items()}
 
 
 def recording_files(paths: list[str]) -> list[str]:
+    """Expand files and folders into a list of recording files.
+
+    Args:
+        paths: .jsonl files, or folders containing them.
+
+    Returns:
+        The recording files, folders' contents sorted by name.
+    """
     files = []
     for p in paths:
         files += sorted(glob.glob(os.path.join(p, "*.jsonl"))) if os.path.isdir(p) else [p]
@@ -26,7 +41,15 @@ def recording_files(paths: list[str]) -> list[str]:
 
 
 def load_recording(path: str, encoder: SpikeEncoder) -> tuple[list[np.ndarray], list[int]]:
-    """Windows from one recording, in time order."""
+    """Encode one recording into labelled windows, in time order.
+
+    Args:
+        path: The .jsonl file from record.py.
+        encoder: The encoder; it is reset first, since ids belong to one daemon run.
+
+    Returns:
+        (spike arrays, labels) for the windows whose events all share one label.
+    """
     events, labels = [], []
     with open(path, encoding="utf-8") as f:
         for line in f:
