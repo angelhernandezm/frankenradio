@@ -196,7 +196,7 @@ void EventStreamer::onInterfacesAdded(DBusMessage *msg) {
 
             // Devices BlueZ remembers from earlier have no RSSI until they are heard again
             if (readRssi(&props, rssi))
-                broadcast(eventJson(hashDevice(addressFromPath(path)), EventAdded, rssi));
+                broadcast(eventJson(idFor(path), EventAdded, rssi));
         }
 
         dbus_message_iter_next(&ifaces);
@@ -223,7 +223,7 @@ void EventStreamer::onPropertiesChanged(DBusMessage *msg) {
     dbus_message_iter_recurse(&iter, &props);
 
     if (readRssi(&props, rssi))
-        broadcast(eventJson(hashDevice(addressFromPath(path)), EventRssi, rssi));
+        broadcast(eventJson(idFor(path), EventRssi, rssi));
 }
 
 // Looks for "RSSI" (int16) in an a{sv} property dictionary
@@ -254,6 +254,22 @@ bool EventStreamer::readRssi(DBusMessageIter *props, int16_t &rssi) {
     }
 
     return false;
+}
+
+// The stream id for a device path, remembered so pathFor() can map it back
+std::string EventStreamer::idFor(const char *path) {
+    auto id = hashDevice(addressFromPath(path));
+    std::lock_guard<std::mutex> guard(idsLock);
+    idPaths[id] = path;
+
+    return id;
+}
+
+std::string EventStreamer::pathFor(const std::string &id) {
+    std::lock_guard<std::mutex> guard(idsLock);
+    auto it = idPaths.find(id);
+
+    return it != idPaths.end() ? it->second : EmptyString;
 }
 
 // "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF" -> "AA:BB:CC:DD:EE:FF"

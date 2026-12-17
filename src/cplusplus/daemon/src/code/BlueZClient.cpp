@@ -136,8 +136,8 @@ void BluezClient::extractDeviceProps(DBusMessageIter* propsIter, std::string& ad
     }
 }
 
-std::string BluezClient::listDevices() {
-    auto devCount = 0;
+// Every device BlueZ knows about (named or not): path, address and name
+std::vector<std::map<std::string, std::string>> BluezClient::managedDevices() {
     DBusMessageIter iter;
     std::vector<std::map<std::string, std::string>> devs;
     auto reply = DbusCore::call(sys, Bus, ListDevicesPath, IFaceObjectManager, GetManagedObjectMethodName);
@@ -145,7 +145,7 @@ std::string BluezClient::listDevices() {
 
     if (dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_ARRAY) {
         dbus_message_unref(reply);
-        return JsonHelper::jsonArr(devs);
+        return devs;
     }
 
     DBusMessageIter dictIter;
@@ -182,20 +182,56 @@ std::string BluezClient::listDevices() {
             dbus_message_iter_next(&ifaceIter);
         }
 
-        if (isDevice && !name.empty()) {
+        if (isDevice) {
             devs.push_back({
                 {JsonPath, objPath},
                 {JsonAddress, addr},
                 {JsonName, name}
             });
-            std::cerr << "Device found count: " << ++devCount  <<  "- Name: " << name  << "\n";
         }
         dbus_message_iter_next(&dictIter);
     }
 
     dbus_message_unref(reply);
 
+    return devs;
+}
+
+std::string BluezClient::listDevices() {
+    auto devCount = 0;
+    std::vector<std::map<std::string, std::string>> devs;
+
+    for (auto &dev : managedDevices()) {
+        auto &name = dev[JsonName];
+
+        if (!name.empty()) {
+            std::cerr << "Device found count: " << ++devCount  <<  "- Name: " << name  << "\n";
+            devs.push_back(dev);
+        }
+    }
+
     return JsonHelper::jsonArr(devs);
+}
+
+// Names and addresses for event-stream ids, given each id's device path (from EventStreamer)
+std::string BluezClient::resolveDevices(const std::vector<std::pair<std::string, std::string>> &idPaths) {
+    std::map<std::string, std::map<std::string, std::string>> byPath;
+    std::vector<std::map<std::string, std::string>> out;
+
+    for (auto &dev : managedDevices())
+        byPath[dev[JsonPath]] = dev;
+
+    for (auto &[id, path] : idPaths) {
+        auto it = byPath.find(path);
+        // BlueZ forgets devices it hasn't heard from for a while: report them without a name
+        out.push_back({
+            {JsonDev, id},
+            {JsonAddress, it != byPath.end() ? it->second[JsonAddress] : EmptyString},
+            {JsonName, it != byPath.end() ? it->second[JsonName] : EmptyString}
+        });
+    }
+
+    return JsonHelper::jsonArr(out);
 }
 
 std::string BluezClient::connect(const std::string &devicePath) {

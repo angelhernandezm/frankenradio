@@ -11,19 +11,20 @@
 
 #include <signal.h>
 #include "BluezClient.h"
-#include "SocketServer.h"
+#include "EventStreamer.h"
 
 class SocketServer {
 public:
     void run();
     static volatile sig_atomic_t g_stop;
     static void sigHandler(int) { g_stop = 1; }
-    explicit SocketServer(const std::string &path);
+    explicit SocketServer(const std::string &path, EventStreamer *events = nullptr);
 
 private:
     std::string sockPath;
+    EventStreamer *events;
     static std::string parseArg(const std::string &req, const std::string &key);
-    static std::string handleRequest(BluezClient &bt, const std::string &req);
+    static std::string handleRequest(BluezClient &bt, EventStreamer *events, const std::string &req);
 };
 
 #endif //FRANKENRADIO_DAEMON_SOCKETSERVER_H

@@ -21,12 +21,31 @@ import time
 
 from dbus_fast import BusType, Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
-from dbus_fast.service import ServiceInterface, method
+from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_property, method
 
 from events import LABELS, MockBleEnvironment, hash_device
 
 ADAPTER_PATH = "/org/bluez/hci0"
 DEVICE_IFACE = "org.bluez.Device1"
+ROOM_NAMES = ["Living Room TV", "Kitchen Speaker", "Fridge", "Laptop", "Smart Bulb", "Printer"]
+
+
+class Device(ServiceInterface):
+    """A device object, so the daemon's list_devices / resolve_devices (GetManagedObjects) see it.
+    Passers-by have no name, like most BLE advertisers."""
+
+    def __init__(self, address: str, name: str):
+        super().__init__(DEVICE_IFACE)
+        # Not self.name: ServiceInterface keeps the interface name there
+        self.device_address, self.device_name = address, name
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Address(self) -> "s":
+        return self.device_address
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Name(self) -> "s":
+        return self.device_name
 
 
 class FakeRoom:
@@ -35,6 +54,7 @@ class FakeRoom:
         self.rng = random.Random(seed)
         self.room = MockBleEnvironment(num_devices=6, seed=seed)
         self.addresses = {hash_device(d.address): d.address for d in self.room.devices}
+        self.names = {d.address: ROOM_NAMES[i % len(ROOM_NAMES)] for i, d in enumerate(self.room.devices)}
         self.window = window
         self.seen: set[str] = set()
         self.task: asyncio.Task | None = None
@@ -67,6 +87,7 @@ class FakeRoom:
         path = f"{ADAPTER_PATH}/dev_{address.replace(':', '_')}"
         if path not in self.seen:
             self.seen.add(path)
+            self.bus.export(path, Device(address, self.names.get(address, "")))
             msg = Message(message_type=MessageType.SIGNAL, path="/", interface="org.freedesktop.DBus.ObjectManager",
                           member="InterfacesAdded", signature="oa{sa{sv}}",
                           body=[path, {DEVICE_IFACE: {"Address": Variant("s", address), "RSSI": Variant("n", rssi)}}])

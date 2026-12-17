@@ -61,6 +61,8 @@ inline const char* JsonPath = "path";
 inline const char* ValueHex = "value_hex";
 inline const char* JsonAddress = "address";
 inline const char* JsonCharPath = "char_path";
+inline const char* JsonDev = "dev";
+inline const char* JsonIds = "ids";
 
 /***************/
 /* Errors      */
@@ -95,6 +97,7 @@ inline const char* ConnectCmd = "cmd=connect";
 inline const char* GattReadCmd = "cmd=gatt_read";
 inline const char* GattWriteCmd = "cmd=gatt_write";
 inline const char* ListDevicesCmd = "cmd=list_devices";
+inline const char* ResolveDevicesCmd = "cmd=resolve_devices";
 inline const char* StopDiscoveryCmd = "cmd=stop_discovery";
 inline const char* StartDiscoveryCmd = "cmd=start_discovery";
 

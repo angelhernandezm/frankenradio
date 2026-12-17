@@ -29,6 +29,7 @@ class SpikeEncoder:
         self.delta_db = delta_db
         self.alpha = alpha   # how fast the baseline follows new readings
         self.baseline: dict[str, float] = {}
+        self.last_deviations: set[str] = set()   # devices whose RSSI left their baseline in the last window
 
     @property
     def num_inputs(self) -> int:
@@ -44,6 +45,7 @@ class SpikeEncoder:
     def encode(self, events: list[Event], t0: float) -> np.ndarray:
         """Encode events in [t0, t0 + window). Baselines carry over between calls."""
         spikes = np.zeros((self.num_steps, self.num_inputs), dtype=np.float32)
+        self.last_deviations = set()
         step_len = self.window / self.num_steps
 
         for e in events:
@@ -61,8 +63,10 @@ class SpikeEncoder:
 
             if e.rssi - ref >= self.delta_db:
                 spikes[step, base + 1] = 1.0
+                self.last_deviations.add(e.dev)
             elif ref - e.rssi >= self.delta_db:
                 spikes[step, base + 2] = 1.0
+                self.last_deviations.add(e.dev)
             self.baseline[e.dev] = (1 - self.alpha) * ref + self.alpha * e.rssi
 
         return spikes
