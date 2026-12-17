@@ -28,8 +28,8 @@ so neither gets in the other's way.
 
 | Path | What it is |
 |---|---|
-| `src/cplusplus/daemon/` | The daemon: BlueZ over D-Bus, the command socket, the event stream, the systemd unit |
-| `src/python/WebApp/` | Flask web app: start/stop discovery, list and connect to devices, GATT read/write |
+| `src/cplusplus/daemon/` | The daemon: BlueZ over D-Bus, the command socket, the event stream, the systemd unit ([README](src/cplusplus/README.md)) |
+| `src/python/WebApp/` | Flask web app: Bluetooth controls through the daemon, and the live Room activity panel ([README](src/python/README.md)) |
 | `src/python/snn/` | Spiking neural network for motion sensing: training, ONNX export, live inference ([README](src/python/snn/README.md)) |
 
 ## Build and run on the Raspberry Pi
