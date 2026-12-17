@@ -15,8 +15,10 @@
 #include <dbus/dbus.h>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 class EventStreamer {
@@ -25,6 +27,9 @@ public:
     explicit EventStreamer(const std::string &path);
     void start();
     void stop();
+    // The BlueZ device path behind an id seen in the stream ("" if unknown). Called from the
+    // command thread, so ids can be turned into names without names ever entering the stream.
+    std::string pathFor(const std::string &id);
 
 private:
     std::string sockPath;
@@ -34,6 +39,8 @@ private:
     std::vector<int> clients;
     std::atomic<bool> stopping{false};
     std::thread worker;
+    std::mutex idsLock;
+    std::unordered_map<std::string, std::string> idPaths;
 
     void run();
     void acceptClients();
@@ -42,6 +49,7 @@ private:
     void onPropertiesChanged(DBusMessage *msg);
     void broadcast(const std::string &line);
     std::string hashDevice(const std::string &address) const;
+    std::string idFor(const char *path);
     static bool readRssi(DBusMessageIter *props, int16_t &rssi);
     static std::string addressFromPath(const std::string &path);
     static std::string eventJson(const std::string &dev, const char *event, int16_t rssi);

@@ -43,3 +43,10 @@ button:hover {
 }
 .tick.motion { background: #c0392b; }
 .tick.empty { background: #27ae60; }
+.moved-log {
+    width: 90%;
+    max-width: 720px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.9em;
+    resize: vertical;
+}

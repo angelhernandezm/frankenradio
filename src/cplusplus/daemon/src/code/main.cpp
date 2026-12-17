@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
             std::cerr << "[events] event stream disabled: " << e.what() << "\n";
         }
 
-        SocketServer server(sock);
+        SocketServer server(sock, &streamer);
         syslog(LOG_INFO, StartBluetoothDaemon, sock);
         server.run();
         streamer.stop();

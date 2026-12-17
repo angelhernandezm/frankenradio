@@ -1,3 +1,4 @@
+import json
 import sys
 import subprocess
 import socket
@@ -57,9 +58,23 @@ SNN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "snn"))
 MOTION_MODEL = os.path.join(SNN_DIR, "models", "motion_snn.onnx")
 EVENTS_SOCKET_PATH = os.path.join(os.path.dirname(SOCKET_PATH), "frankenRadio_events.sock")
 MOTION_HISTORY = 12  # windows kept for the page's timeline (one minute)
+MOVED_LOG = 200      # motion windows kept for the page's device-name box
 
 motion_lock = threading.Lock()
-motion = {"status": "starting", "detail": "", "latest": None, "history": []}
+motion = {"status": "starting", "detail": "", "latest": None, "history": [], "moved": []}
+
+
+def devices_behind_motion(ids):
+    """Names of the devices whose signal changed in a motion window. The event stream only has
+    hashed ids, so the daemon turns them back into names over the local command socket."""
+    if not ids:
+        return {"names": [], "unnamed": 0}
+    try:
+        found = json.loads(call_daemon("cmd=resolve_devices", f" ids={','.join(ids)}", verbose=False))
+    except Exception as e:
+        return {"names": [], "unnamed": len(ids), "error": str(e)}
+    names = sorted({d["name"] for d in found if d.get("name")})
+    return {"names": names, "unnamed": len(ids) - sum(1 for d in found if d.get("name"))}
 
 
 def set_motion(status, detail=""):
@@ -87,28 +102,34 @@ def motion_monitor():
                 counts = [int(c) for c in spikes.sum(axis=0)[0]]
                 window = {"time": t0, "label": LABELS[counts.index(max(counts))],
                           "spikes": counts, "events": len(events)}
+                moved = None
+                if window["label"] == "motion":
+                    moved = dict(devices_behind_motion(sorted(encoder.last_deviations)), time=t0)
                 with motion_lock:
                     motion["status"], motion["detail"], motion["latest"] = "running", "", window
                     motion["history"] = (motion["history"] + [window])[-MOTION_HISTORY:]
+                    if moved:
+                        motion["moved"] = (motion["moved"] + [moved])[-MOVED_LOG:]
             set_motion("unavailable", "the daemon closed the event stream")
         except OSError as e:
             set_motion("unavailable", f"no event stream at {EVENTS_SOCKET_PATH} ({e.strerror or e}); is the daemon running?")
         time.sleep(5)  # retry: the daemon may be starting or restarting
 
 
-def call_daemon(payload: str, args: str, timeout=5):
+def call_daemon(payload: str, args: str, timeout=5, verbose=True):
+    log = print if verbose else (lambda *a: None)  # background calls stay quiet
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
 
     try:
         data = b""
         payload += args # In case we're passing arguments to daemon's command
-        print("[python] connecting...")
+        log("[python] connecting...")
         s.connect(SOCKET_PATH)
-        print("[python] sending:", payload)
+        log("[python] sending:", payload)
         s.sendall(payload.encode("utf-8"))
         s.shutdown(socket.SHUT_WR)
-        print("[python] shutdown write side")
+        log("[python] shutdown write side")
 
         while True:
             try:
@@ -120,11 +141,11 @@ def call_daemon(payload: str, args: str, timeout=5):
                 break
             data += chunk
         result = data.decode("utf-8")
-        print("[python] result in call_daemon:", result)
+        log("[python] result in call_daemon:", result)
 
         return result
     finally:
-        print("[python] closing socket")
+        log("[python] closing socket")
         s.close()
 app = Flask(__name__)
 

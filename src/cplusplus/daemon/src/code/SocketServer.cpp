@@ -20,7 +20,7 @@
 
 volatile sig_atomic_t SocketServer::g_stop = 0;
 
-SocketServer::SocketServer(const std::string &path) : sockPath(path) {
+SocketServer::SocketServer(const std::string &path, EventStreamer *events) : sockPath(path), events(events) {
     g_stop = 0;
     // No SA_RESTART (which ::signal implies on glibc): accept() must fail with EINTR on Ctrl+C or
     // a systemd stop, so run() sees g_stop instead of waiting for the next client
@@ -79,7 +79,7 @@ void SocketServer::run() {
             continue;
         }
 
-        auto res = handleRequest(bt, req);
+        auto res = handleRequest(bt, events, req);
         auto sent = ::send(cfd, res.data(), res.size(), MSG_NOSIGNAL);
 
         if (sent < 0)
@@ -114,7 +114,7 @@ std::string SocketServer::parseArg(const std::string &req, const std::string &ke
     return req.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
 }
 
-std::string SocketServer::handleRequest(BluezClient &bt, const std::string &req) {
+std::string SocketServer::handleRequest(BluezClient &bt, EventStreamer *events, const std::string &req) {
     try {
         if (req.find(PingCmd) != std::string::npos) {
             return "{\"status\":\"pong\"}";
@@ -124,6 +124,24 @@ std::string SocketServer::handleRequest(BluezClient &bt, const std::string &req)
             return bt.stopDiscovery();
         } else if (req.find(ListDevicesCmd) != std::string::npos) {
             return bt.listDevices();
+        } else if (req.find(ResolveDevicesCmd) != std::string::npos) {
+            // ids=a3f9c01b22de,28e6569d571a -> [{"dev":...,"address":...,"name":...}, ...]
+            std::vector<std::pair<std::string, std::string>> idPaths;
+            auto ids = parseArg(req, JsonIds);
+            size_t start = 0;
+
+            while (events && start < ids.size()) {
+                auto comma = ids.find(',', start);
+                auto id = ids.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+                auto path = events->pathFor(id);
+
+                if (!path.empty())
+                    idPaths.emplace_back(id, path);
+
+                start = comma == std::string::npos ? ids.size() : comma + 1;
+            }
+
+            return bt.resolveDevices(idPaths);
         } else if (req.find(ConnectCmd) != std::string::npos) {
             auto path = parseArg(req, JsonPath);
             if (path.empty())

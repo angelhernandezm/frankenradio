@@ -34,6 +34,10 @@
     <div id="motionTimeline" class="motion-timeline" title="Last minute, oldest on the left"></div>
 </div>
 
+<h2>Devices behind the motion</h2>
+<textarea id="movedLog" class="moved-log" readonly rows="10"
+          placeholder="When motion is detected, the devices whose signal changed are listed here"></textarea>
+
 <script>
     // Show/hide textbox based on selected command
     document.getElementById("SocketCommands").addEventListener("change", function () {
@@ -88,12 +92,31 @@
                 detail.textContent = m.detail;
             }
 
+            showMovedDevices(m.moved || []);
+
             timeline.innerHTML = m.history.map(w =>
                 `<span class="tick ${w.label}" title="${new Date(w.time * 1000).toLocaleTimeString()}: ${w.label}"></span>`
             ).join("");
         } catch (e) {
             state.textContent = "Can't reach the web app";
             state.className = "motion-state idle";
+        }
+    }
+
+    // One line per motion window: the named devices whose signal changed, newest at the bottom
+    function showMovedDevices(moved) {
+        const box = document.getElementById("movedLog");
+        const text = moved.map(w => {
+            const time = new Date(w.time * 1000).toLocaleTimeString();
+            const names = w.names.length ? w.names.join(", ") : "no named devices";
+            const unnamed = w.unnamed ? ` (+${w.unnamed} unnamed)` : "";
+            return `${time}  motion  ${names}${unnamed}${w.error ? "  [names unavailable: " + w.error + "]" : ""}`;
+        }).join("\n");
+
+        if (box.value !== text) {
+            const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 5;
+            box.value = text;
+            if (atBottom) box.scrollTop = box.scrollHeight;   // follow new lines unless you scrolled up
         }
     }
 
