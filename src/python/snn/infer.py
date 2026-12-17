@@ -1,3 +1,10 @@
+# File: infer.py
+# Written by: Angel Hernandez
+# Description: Runs the motion SNN (PyTorch or ONNX Runtime) on simulated or live Bluetooth events
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 Run the trained motion SNN over a stream of BLE events.
 
@@ -30,6 +37,16 @@ EVENTS_SOCKET = "/run/frankenRadio/frankenRadio_events.sock"
 
 
 def mock_windows(encoder: SpikeEncoder, count: int, seed: int) -> Iterator[tuple[list[Event], float, int]]:
+    """Generate windows from a simulated room, with their true labels.
+
+    Args:
+        encoder: Gives the window length.
+        count: Number of windows.
+        seed: Random seed.
+
+    Yields:
+        (events, window start, true label).
+    """
     rng = random.Random(seed)
     room = MockBleEnvironment(num_devices=rng.randint(4, 10), seed=seed)
     for i in range(count):
@@ -39,6 +56,18 @@ def mock_windows(encoder: SpikeEncoder, count: int, seed: int) -> Iterator[tuple
 
 
 def socket_windows(path: str, window: float) -> Iterator[tuple[list[Event], float, None]]:
+    """Read the daemon's event stream and cut it into windows.
+
+    Args:
+        path: The events socket.
+        window: Window length in seconds.
+
+    Yields:
+        (events, window start, None): live data has no true label.
+
+    Raises:
+        OSError: The socket is missing or the daemon refused the connection.
+    """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(path)
         print(f"listening on {path} (start discovery in the web app if nothing arrives)")
@@ -57,6 +86,14 @@ def socket_windows(path: str, window: float) -> Iterator[tuple[list[Event], floa
 
 
 def load_torch(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarray]]:
+    """Load the PyTorch model (needs torch and snntorch).
+
+    Args:
+        path: The .pt file written by train.py.
+
+    Returns:
+        (encoder, run), where run maps input spikes (time, batch, inputs) to output spikes.
+    """
     import torch
     from model import MotionSNN
 
@@ -67,6 +104,14 @@ def load_torch(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarr
     model.eval()
 
     def run(x: np.ndarray) -> np.ndarray:
+        """Run the model on input spikes without tracking gradients.
+
+        Args:
+            x: Input spikes, (time, batch, inputs).
+
+        Returns:
+            Output spikes, (time, batch, outputs).
+        """
         with torch.no_grad():
             return model(torch.from_numpy(x)).numpy()
 
@@ -74,6 +119,14 @@ def load_torch(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarr
 
 
 def load_onnx(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarray]]:
+    """Load the ONNX model (needs onnxruntime and numpy only).
+
+    Args:
+        path: The .onnx file written by export_onnx.py; the encoder settings are read from it.
+
+    Returns:
+        (encoder, run), where run maps input spikes (time, batch, inputs) to output spikes.
+    """
     import onnxruntime as ort
 
     session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
@@ -82,6 +135,7 @@ def load_onnx(path: str) -> tuple[SpikeEncoder, Callable[[np.ndarray], np.ndarra
 
 
 def main():
+    """Parse the command line and print a prediction for every window."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=["torch", "onnx"], default="torch")
     parser.add_argument("--model", help="model file (default: models/motion_snn.pt or .onnx)")

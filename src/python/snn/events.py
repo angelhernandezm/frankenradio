@@ -1,3 +1,10 @@
+# File: events.py
+# Written by: Angel Hernandez
+# Description: Bluetooth event type, device hashing, and a simulated room for training and tests
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 BLE events and a mock environment that produces them.
 
@@ -18,6 +25,7 @@ LABELS = {EMPTY: "empty", MOTION: "motion"}
 
 @dataclass
 class Event:
+    """One Bluetooth reading, as streamed by the daemon."""
     t: float      # seconds
     dev: str      # hashed device address, never the raw MAC
     kind: str     # "added" (first time seen) or "rssi" (new advertisement)
@@ -25,15 +33,32 @@ class Event:
 
     @staticmethod
     def from_json(obj: dict) -> "Event":
+        """Create an Event from one line of the daemon's event stream.
+
+        Args:
+            obj: The parsed JSON object, with t, dev, event and rssi.
+
+        Returns:
+            The event.
+        """
         return Event(t=float(obj["t"]), dev=str(obj["dev"]), kind=str(obj["event"]), rssi=int(obj["rssi"]))
 
 
 def hash_device(address: str) -> str:
+    """Hash a device address into a 12-hex-digit id, as the simulator's stand-in for the daemon's ids.
+
+    Args:
+        address: The device address.
+
+    Returns:
+        The id.
+    """
     return hashlib.sha256(address.encode("utf-8")).hexdigest()[:12]
 
 
 @dataclass
 class _Device:
+    """A simulated always-on device in the room."""
     address: str
     base_rssi: float   # typical signal strength at the Pi
     interval: float    # seconds between advertisements
@@ -51,6 +76,12 @@ class MockBleEnvironment:
     """
 
     def __init__(self, num_devices: int = 6, seed: int | None = None):
+        """Create a simulated room.
+
+        Args:
+            num_devices: Number of always-on devices.
+            seed: Random seed, for repeatable rooms.
+        """
         self.rng = random.Random(seed)
         self.devices = [
             _Device(address=f"AA:BB:CC:00:00:{i:02X}",
@@ -60,6 +91,16 @@ class MockBleEnvironment:
         ]
 
     def window(self, label: int, duration: float = 5.0, t0: float = 0.0) -> list[Event]:
+        """Simulate one window of Bluetooth events.
+
+        Args:
+            label: EMPTY or MOTION.
+            duration: Window length in seconds.
+            t0: Time of the window's start.
+
+        Returns:
+            The window's events, sorted by time.
+        """
         rng = self.rng
         events: list[Event] = []
 
@@ -94,6 +135,17 @@ class MockBleEnvironment:
         return events
 
     def _transient(self, t0: float, duration: float, base: float, swing: float) -> list[Event]:
+        """Simulate a short-lived device (a passer-by or a phone) with a random address.
+
+        Args:
+            t0: Time of the window's start.
+            duration: Window length in seconds.
+            base: Typical RSSI in dBm.
+            swing: Random variation around it, in dB.
+
+        Returns:
+            The device's events.
+        """
         rng = self.rng
         dev = hash_device(f"rand-{rng.getrandbits(48):012x}")
         start = rng.uniform(0, duration * 0.7)

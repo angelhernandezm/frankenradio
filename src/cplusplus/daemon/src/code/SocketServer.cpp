@@ -2,6 +2,9 @@
   File: SocketServer.cpp
   Written by: Angel Hernandez
   Description: Unix socket server - Allows interacting with Bluetooth from Web App - Implementation
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #include <sys/socket.h>
@@ -20,7 +23,15 @@
 
 volatile sig_atomic_t SocketServer::g_stop = 0;
 
-SocketServer::SocketServer(const std::string &path) : sockPath(path) {
+/// <summary>
+/// Creates the command server and installs the Ctrl+C / SIGTERM handlers.
+/// </summary>
+/// <param name="path">Where to create the command socket.</param>
+/// <param name="events">The event streamer, for resolve_devices; may be null.</param>
+/// <remarks>
+/// No SA_RESTART (which ::signal implies on glibc): accept() must fail with EINTR on Ctrl+C or a systemd stop, so run() sees g_stop instead of waiting for the next client.
+/// </remarks>
+SocketServer::SocketServer(const std::string &path, EventStreamer *events) : sockPath(path), events(events) {
     g_stop = 0;
     // No SA_RESTART (which ::signal implies on glibc): accept() must fail with EINTR on Ctrl+C or
     // a systemd stop, so run() sees g_stop instead of waiting for the next client
@@ -31,6 +42,13 @@ SocketServer::SocketServer(const std::string &path) : sockPath(path) {
     ::sigaction(SIGINT, &sa, nullptr);
 }
 
+/// <summary>
+/// Creates the command socket and serves requests, one connection at a time, until Ctrl+C or SIGTERM.
+/// </summary>
+/// <exception cref="std::runtime_error">Thrown when the socket can't be created or bound.</exception>
+/// <remarks>
+/// Each client sends one command, closes its write side, and reads one JSON reply.
+/// </remarks>
 void SocketServer::run() {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
@@ -79,7 +97,7 @@ void SocketServer::run() {
             continue;
         }
 
-        auto res = handleRequest(bt, req);
+        auto res = handleRequest(bt, events, req);
         auto sent = ::send(cfd, res.data(), res.size(), MSG_NOSIGNAL);
 
         if (sent < 0)
@@ -102,6 +120,12 @@ void SocketServer::run() {
     ::unlink(sockPath.c_str());
 }
 
+/// <summary>
+/// Extracts an argument from a request, e.g. "path" from "cmd=connect path=/org/bluez/...".
+/// </summary>
+/// <param name="req">The whole request.</param>
+/// <param name="key">The argument name, without '='.</param>
+/// <returns>The argument value, or an empty string if it is absent.</returns>
 std::string SocketServer::parseArg(const std::string &req, const std::string &key) {
     size_t pos = req.find(key + "=");
 
@@ -114,7 +138,14 @@ std::string SocketServer::parseArg(const std::string &req, const std::string &ke
     return req.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
 }
 
-std::string SocketServer::handleRequest(BluezClient &bt, const std::string &req) {
+/// <summary>
+/// Runs one command and builds its JSON reply.
+/// </summary>
+/// <param name="bt">The BlueZ client.</param>
+/// <param name="events">The event streamer, for resolve_devices; may be null.</param>
+/// <param name="req">The request text, e.g. cmd=list_devices.</param>
+/// <returns>The JSON reply; errors come back as <c>{"Error":"..."}</c> instead of throwing.</returns>
+std::string SocketServer::handleRequest(BluezClient &bt, EventStreamer *events, const std::string &req) {
     try {
         if (req.find(PingCmd) != std::string::npos) {
             return "{\"status\":\"pong\"}";
@@ -124,6 +155,24 @@ std::string SocketServer::handleRequest(BluezClient &bt, const std::string &req)
             return bt.stopDiscovery();
         } else if (req.find(ListDevicesCmd) != std::string::npos) {
             return bt.listDevices();
+        } else if (req.find(ResolveDevicesCmd) != std::string::npos) {
+            // ids=a3f9c01b22de,28e6569d571a -> [{"dev":...,"address":...,"name":...}, ...]
+            std::vector<std::pair<std::string, std::string>> idPaths;
+            auto ids = parseArg(req, JsonIds);
+            size_t start = 0;
+
+            while (events && start < ids.size()) {
+                auto comma = ids.find(',', start);
+                auto id = ids.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+                auto path = events->pathFor(id);
+
+                if (!path.empty())
+                    idPaths.emplace_back(id, path);
+
+                start = comma == std::string::npos ? ids.size() : comma + 1;
+            }
+
+            return bt.resolveDevices(idPaths);
         } else if (req.find(ConnectCmd) != std::string::npos) {
             auto path = parseArg(req, JsonPath);
             if (path.empty())

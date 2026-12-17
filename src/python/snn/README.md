@@ -171,15 +171,23 @@ python fake_bluez.py &
 
 Start discovery through the command socket (see the main README), then run
 `python infer.py --source socket --backend onnx --socket /tmp/fr/events.sock`.
-`fake_bluez.py` prints which windows it played as `empty` and `motion`. In testing, the
-real daemon, the event stream and the ONNX model classified 7 of 7 windows correctly.
+`fake_bluez.py` prints which windows it played as `empty` and `motion`, and publishes its
+room devices with names. In testing, the real daemon, the event stream and the ONNX model
+classified 7 of 7 windows correctly, and the web app named the devices behind every
+motion window.
 
 ## Privacy
 
 This sees your neighbours' devices too. The daemon never streams raw MAC addresses, only
 a salted hash that changes every time it starts, and only per-slot spike patterns reach
-the model. Don't publish raw captures: `recordings/` is git-ignored for that reason. Phones also rotate their MAC addresses every few
-minutes, so think of a "device" as something short-lived, not as a person.
+the model. Don't publish raw captures: `recordings/` is git-ignored for that reason.
+Phones also rotate their MAC addresses every few minutes, so think of a "device" as
+something short-lived, not as a person.
+
+The web app does show device names, in its "Devices behind the motion" box: after each
+motion window it asks the daemon, over the local command socket, to turn the ids in
+`SpikeEncoder.last_deviations` (the devices whose RSSI left their baseline) back into
+names. Names never enter the event stream, the recordings or the model.
 
 ## Limitations and next steps
 
@@ -190,3 +198,7 @@ figure describes the simulator, not a real room. Next:
 2. Compare with a simple baseline, such as a threshold on the "below" spike count.
 3. BlueZ only reports an RSSI change when the value actually changes, so the "advert"
    neurons may fire less often than in the simulator. Real data will show how much that matters.
+
+## License
+
+MIT. See [LICENSE](../../../LICENSE).
