@@ -2,6 +2,9 @@
   File: Utils.h
   Written by: Angel Hernandez
   Description: Small helpers shared by the socket servers
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #ifndef FRANKENRADIO_DAEMON_UTILS_H
@@ -15,9 +18,11 @@
 #include <string>
 #include <sys/stat.h>
 
-// Creates the directory that holds a UNIX socket (e.g. /run/frankenRadio) if it doesn't exist yet.
-// Throws with the fix in the message when it can't, typically a normal user and a folder in /run
-// (which is emptied at every reboot) - otherwise bind() would only report "No such file or directory".
+/// <summary>
+/// Creates the directory that holds a UNIX socket (e.g. /run/frankenRadio) if it doesn't exist yet.
+/// </summary>
+/// <param name="path">The socket path.</param>
+/// <exception cref="std::runtime_error">Thrown with the fix in the message when the directory can't be created, typically a normal user and a folder in /run (emptied at every reboot).</exception>
 inline void ensureParentDirectory(const std::string &path) {
     auto slash = path.find_last_of('/');
 
@@ -34,12 +39,22 @@ inline void ensureParentDirectory(const std::string &path) {
                              " (see README: Running without root)");
 }
 
-// "bind failed: /run/frankenRadio/x.sock (Permission denied)" - call before anything resets errno
+/// <summary>
+/// Formats a socket error with its path and reason, e.g. "bind failed: /run/frankenRadio/x.sock (Permission denied)".
+/// </summary>
+/// <param name="what">What failed.</param>
+/// <param name="path">The socket path.</param>
+/// <returns>The message. Call it before anything resets errno.</returns>
 inline std::string socketError(const char *what, const std::string &path) {
     return std::string(what) + ": " + path + " (" + std::strerror(errno) + ")";
 }
 
-// The path of `fileName` in the same directory as `path`
+/// <summary>
+/// Builds the path of a file in the same directory as another path.
+/// </summary>
+/// <param name="path">A path whose directory to use.</param>
+/// <param name="fileName">The file name.</param>
+/// <returns>The combined path.</returns>
 inline std::string siblingPath(const std::string &path, const std::string &fileName) {
     auto slash = path.find_last_of('/');
     return slash == std::string::npos ? fileName : path.substr(0, slash + 1) + fileName;

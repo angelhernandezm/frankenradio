@@ -1,3 +1,10 @@
+# File: record.py
+# Written by: Angel Hernandez
+# Description: Records the daemon's live event stream with labels, to train on a real room
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 Record labelled Bluetooth events from the FrankenRadio daemon, to train the SNN on your real room.
 
@@ -33,7 +40,18 @@ RECORDINGS_DIR = os.path.join(os.path.dirname(__file__), "recordings")
 
 
 class Recorder:
+    """Saves every event from the daemon's events socket with the current label."""
     def __init__(self, path: str, out_path: str, label: str):
+        """Connect to the events socket and open the output file.
+
+        Args:
+            path: The events socket.
+            out_path: The .jsonl file to write.
+            label: The starting label.
+
+        Raises:
+            OSError: The socket is missing or the daemon refused the connection.
+        """
         self.label = label
         self.counts: dict[str, int] = {}
         self.out = open(out_path, "w", encoding="utf-8")
@@ -43,6 +61,7 @@ class Recorder:
         self.thread = threading.Thread(target=self._read, daemon=True)
 
     def _read(self):
+        """Background thread: write each incoming event with the current label."""
         for line in self.sock.makefile("r", encoding="utf-8"):
             try:
                 event = json.loads(line)
@@ -54,17 +73,28 @@ class Recorder:
                 self.out.write(json.dumps(event) + "\n")
 
     def set_label(self, label: str):
+        """Change the label for the events that follow.
+
+        Args:
+            label: "empty", "motion" or "none".
+        """
         with self.lock:
             self.label = label
             self.out.flush()
         print(f"[{time.strftime('%H:%M:%S')}] label: {label}", flush=True)
 
     def status(self) -> str:
+        """Summarise the recording so far.
+
+        Returns:
+            The current label and how many events each label has.
+        """
         with self.lock:
             counts = ", ".join(f"{k} {v}" for k, v in sorted(self.counts.items())) or "none yet"
             return f"[{time.strftime('%H:%M:%S')}] label {self.label} | events recorded: {counts}"
 
     def close(self):
+        """Disconnect from the daemon and close the file."""
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
@@ -76,6 +106,7 @@ class Recorder:
 
 
 def main():
+    """Parse the command line, then record until q, Ctrl+C or the time limit."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", default=EVENTS_SOCKET)
     parser.add_argument("--label", choices=list(KEYS.values()), help="record everything with this label")

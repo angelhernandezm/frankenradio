@@ -1,3 +1,10 @@
+# File: app.py
+# Written by: Angel Hernandez
+# Description: FrankenRadio web app (Flask): Bluetooth controls through the daemon, and live motion predictions
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 import json
 import sys
 import subprocess
@@ -21,12 +28,22 @@ PIP = os.path.join(VENV_PATH, "bin", "pip")
 
 
 def ensure_venv():
+    """Create the app's virtual environment (venv/) on first run.
+
+    Raspberry Pi OS refuses pip installs into the system Python (PEP 668), so the app keeps
+    its own environment next to this file.
+    """
     if not os.path.exists(PYTHON):
         print("[python] Creating virtual environment...")
         subprocess.check_call([sys.executable, "-m", "venv", VENV_PATH])
         print("[python] Virtual environment created.")
 
 def ensure_package(package_name):
+    """Install a package into the app's venv if it can't be imported.
+
+    Args:
+        package_name: Import name of the package (also used as the pip name).
+    """
     try:
         __import__(package_name)
     except ImportError:
@@ -35,6 +52,12 @@ def ensure_package(package_name):
         print(f"Package '{package_name}' was installed successfully.")
 
 def running_under_pycharm():
+    """Check whether the app runs under PyCharm's debugger.
+
+    Returns:
+        True when pydevd is loaded; the venv set-up is skipped then, since PyCharm
+        provides the interpreter.
+    """
     return 'pydevd' in sys.modules
 
 # The debugger tends to act weird in Raspbian when we run code under Pycharm
@@ -65,8 +88,18 @@ motion = {"status": "starting", "detail": "", "latest": None, "history": [], "mo
 
 
 def devices_behind_motion(ids):
-    """Names of the devices whose signal changed in a motion window. The event stream only has
-    hashed ids, so the daemon turns them back into names over the local command socket."""
+    """Get the names of the devices whose signal changed in a motion window.
+
+    The event stream only carries hashed ids, so the daemon turns them back into names over
+    the local command socket (cmd=resolve_devices). Names never enter the stream or recordings.
+
+    Args:
+        ids: Event-stream ids of the devices whose RSSI left their baseline.
+
+    Returns:
+        {"names": sorted named devices, "unnamed": how many had no name}, plus "error" if the
+        daemon couldn't be asked.
+    """
     if not ids:
         return {"names": [], "unnamed": 0}
     try:
@@ -78,11 +111,24 @@ def devices_behind_motion(ids):
 
 
 def set_motion(status, detail=""):
+    """Set the motion panel's status and explanation, thread-safely.
+
+    Args:
+        status: "starting", "waiting", "running" or "unavailable".
+        detail: Text shown on the page, e.g. what is missing.
+    """
     with motion_lock:
         motion["status"], motion["detail"] = status, detail
 
 
 def motion_monitor():
+    """Background thread: run the SNN on the daemon's event stream and publish the results.
+
+    Loads the ONNX model once, then classifies every 5-second window, keeping the latest
+    prediction, a one-minute history and, for motion windows, the devices behind it. If the
+    model or its packages are missing it reports why and stops; if the event stream is
+    unavailable it retries every 5 seconds.
+    """
     try:
         sys.path.insert(0, SNN_DIR)
         from events import LABELS
@@ -117,6 +163,20 @@ def motion_monitor():
 
 
 def call_daemon(payload: str, args: str, timeout=5, verbose=True):
+    """Send one command to the daemon's command socket and return its JSON reply.
+
+    Args:
+        payload: The command, e.g. "cmd=list_devices".
+        args: Extra arguments appended to the command, e.g. " path=/org/bluez/...".
+        timeout: Seconds to wait for the daemon.
+        verbose: Print each step to the console; background calls pass False.
+
+    Returns:
+        The daemon's reply, as JSON text.
+
+    Raises:
+        OSError: The socket is missing or the daemon didn't answer in time.
+    """
     log = print if verbose else (lambda *a: None)  # background calls stay quiet
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
@@ -152,11 +212,23 @@ app = Flask(__name__)
 # UI route
 @app.route("/")
 def home():
+    """Serve the FrankenRadio page.
+
+    Returns:
+        The rendered index.html.
+    """
     return render_template("index.html")
 
 # API route with POST (frankenRadio daemon interop)
 @app.route("/api/daemon", methods=["POST"])
 def daemon_command():
+    """Forward a command from the page to the daemon.
+
+    Expects JSON {"command": "cmd=...", "data": " key=value ..."}.
+
+    Returns:
+        The daemon's JSON reply, or {"error": ...} with status 500 if it can't be reached.
+    """
     data = request.get_json(force=True)
     print("[flask] daemon_command - request json:", data)
     cmd = data.get("command", "")
@@ -171,6 +243,12 @@ def daemon_command():
 # Latest motion prediction and the last minute of windows, polled by the page
 @app.route("/api/motion")
 def motion_status():
+    """Report the latest motion prediction, polled by the page every 2 seconds.
+
+    Returns:
+        JSON with status, detail, latest window, one-minute history, the devices behind recent
+        motion windows, the window length and the server time.
+    """
     with motion_lock:
         return jsonify(dict(motion, now=time.time()))
 

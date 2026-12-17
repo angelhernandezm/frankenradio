@@ -5,6 +5,9 @@
                client of a UNIX socket, one JSON object per line - Declaration.
                Runs on its own thread with its own D-Bus connection, so the request/response
                SocketServer is unaffected.
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #ifndef FRANKENRADIO_DAEMON_EVENTSTREAMER_H
@@ -21,6 +24,9 @@
 #include <unordered_map>
 #include <vector>
 
+/// <summary>
+/// Streams BlueZ advertisement events (with RSSI) to UNIX socket clients, one JSON line each, on its own thread.
+/// </summary>
 class EventStreamer {
 public:
     ~EventStreamer();

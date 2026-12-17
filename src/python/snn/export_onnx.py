@@ -1,3 +1,10 @@
+# File: export_onnx.py
+# Written by: Angel Hernandez
+# Description: Exports the trained SNN to ONNX and verifies it fires exactly like the original
+#
+# Copyright (c) 2025-2026 Angel Hernandez
+# Licensed under the MIT License. See LICENSE in the repository root for details.
+
 """
 Export the trained MotionSNN to ONNX, so the Pi can run it with ONNX Runtime instead of PyTorch.
 
@@ -37,24 +44,51 @@ class PlainLIF(nn.Module):
     """
 
     def __init__(self, lif):
+        """Copy beta and the threshold from a trained snnTorch Leaky layer.
+
+        Args:
+            lif: The snn.Leaky layer.
+        """
         super().__init__()
         self.register_buffer("beta", lif.beta.detach().clone().clamp(0, 1))
         self.register_buffer("threshold", lif.threshold.detach().clone())
 
     def forward(self, current, mem):
+        """Advance the neurons one time step.
+
+        Args:
+            current: Input current for this step.
+            mem: Membrane potential from the previous step.
+
+        Returns:
+            (spikes, new membrane potential).
+        """
         reset = (mem - self.threshold > 0).float()
         mem = self.beta * mem + current - reset * self.threshold
         return (mem - self.threshold > 0).float(), mem
 
 
 class ExportableSNN(nn.Module):
+    """MotionSNN with plain-maths neurons and an explicit time loop, so it exports to ONNX."""
     def __init__(self, model: MotionSNN):
+        """Build the exportable network from a trained MotionSNN, sharing its weights.
+
+        Args:
+            model: The trained network.
+        """
         super().__init__()
         self.fc1, self.fc2 = model.fc1, model.fc2
         self.lif1, self.lif2 = PlainLIF(model.lif1), PlainLIF(model.lif2)
 
     def forward(self, x):
-        """x: (time, batch, inputs) -> output spikes (time, batch, outputs)"""
+        """Run the network over every time step (unrolled when exported).
+
+        Args:
+            x: Input spikes, (time, batch, inputs).
+
+        Returns:
+            Output spikes, (time, batch, outputs).
+        """
         out = []
         mem1 = mem2 = None
         for step in x:  # unrolled for the fixed number of time steps when exported
@@ -69,6 +103,16 @@ class ExportableSNN(nn.Module):
 
 
 def sample_inputs(encoder: SpikeEncoder, count: int, seed: int) -> torch.Tensor:
+    """Encode simulated windows to compare the original and exported networks.
+
+    Args:
+        encoder: The model's encoder.
+        count: Number of windows.
+        seed: Random seed.
+
+    Returns:
+        Input spikes, (time, batch, inputs).
+    """
     rng = random.Random(seed)
     rooms = [MockBleEnvironment(num_devices=rng.randint(4, 10), seed=seed + i) for i in range(10)]
     xs = []
@@ -79,6 +123,7 @@ def sample_inputs(encoder: SpikeEncoder, count: int, seed: int) -> torch.Tensor:
 
 
 def main():
+    """Export models/motion_snn.pt to models/motion_snn.onnx, refusing if the outputs differ."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=os.path.join(MODELS_DIR, "motion_snn.pt"))
     parser.add_argument("--out", default=os.path.join(MODELS_DIR, "motion_snn.onnx"))

@@ -1,8 +1,12 @@
 /*
-File: Constants.h
+  File: DbusCore.h
   Written by: Angel Hernandez
-  Description: Dbuscore.h - Definition
+  Description: D-Bus helpers: blocking method calls and reply parsing - Declaration
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
+
 #ifndef FRANKENRADIO_DAEMON_DBUSCORE_H
 #define FRANKENRADIO_DAEMON_DBUSCORE_H
 
@@ -13,6 +17,9 @@ File: Constants.h
 #include <vector>
 #include <functional>
 
+/// <summary>
+/// Static helpers for calling D-Bus methods and reading their replies.
+/// </summary>
 class DbusCore {
   public:
     static void checkReplyError(DBusError *err);

@@ -1,7 +1,10 @@
 /*
   File: JsonHelper.h
   Written by: Angel Hernandez
-  Description: JSON Helper functions - Declaration
+  Description: JSON helper functions - Declaration
+
+  Copyright (c) 2025-2026 Angel Hernandez
+  Licensed under the MIT License. See LICENSE in the repository root for details.
 */
 
 #ifndef FRANKENRADIO_DAEMON_JSONHELPER_H
@@ -13,6 +16,9 @@
 #include <map>
 #include <vector>
 
+/// <summary>
+/// Minimal JSON builders for the daemon's replies (string values only).
+/// </summary>
 class JsonHelper {
 public:
     static std::string jsonEscape(const std::string &s);
