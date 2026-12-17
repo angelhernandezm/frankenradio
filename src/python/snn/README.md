@@ -12,6 +12,10 @@ BlueZ ─► daemon ─► events socket ─► spike encoding ─► spiking ne
                   (JSON lines)       (encoding.py)    (PyTorch or ONNX)
 ```
 
+You can watch it work in two ways: from the terminal with `infer.py`, or in the
+FrankenRadio **web app**, whose **Room activity** panel runs the same ONNX model on the live
+event stream (see [Watch it in the web app](#watch-it-in-the-web-app)).
+
 ## Train on the PC, run on the Pi
 
 | Where | What runs | Needs |
@@ -54,7 +58,9 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-pi.txt     # needs a 64-bit OS (uname -m prints aarch64)
 ```
 
-Copy the model from the PC, e.g. `scp models/motion_snn.onnx <user>@<pi-ip>:~/frankenradio/src/python/snn/models/`.
+A trained model (`models/motion_snn.onnx`, trained on the simulator) is in the repository,
+so a fresh clone works straight away. After retraining on the PC, copy the new one over, e.g.
+`scp models/motion_snn.onnx <user>@<pi-ip>:~/frankenradio/src/python/snn/models/`.
 Then, with the daemon running and discovery started from the web app:
 
 ```bash
@@ -70,7 +76,34 @@ t=  1765512552.9  events=  89  spikes=[10, 36]  -> motion
 - `events`: Bluetooth readings in that window
 - `spikes=[empty, motion]`: how often each output neuron fired; the one that fired most is the prediction
 
-The web app shows the same predictions in its **Room activity** panel (see the main README).
+The web app shows the same predictions in its **Room activity** panel (see below).
+
+## Watch it in the web app
+
+The FrankenRadio web app ([`../WebApp`](../WebApp), described in the
+[Python README](../README.md)) runs this model for you, so you don't need `infer.py` running
+in a terminal. When it starts, a background thread loads `models/motion_snn.onnx` with
+`infer.load_onnx`, reads the daemon's event stream with `infer.socket_windows`, encodes each
+5-second window with `SpikeEncoder`, and keeps the result. The page at `http://<pi-ip>:5000`
+polls it every 2 seconds and shows:
+
+| Part of the page | What it shows |
+|---|---|
+| **Room activity** | *Room is still* or *Motion detected*, plus the window's Bluetooth readings and output spikes, e.g. "314 Bluetooth readings in the last window · output spikes: empty 0, motion 50" |
+| Timeline | The last minute, one coloured square per 5-second window, oldest on the left |
+| **Devices behind the motion** | For each motion window, the names of the devices whose RSSI left their baseline (`SpikeEncoder.last_deviations`), resolved by the daemon over its local command socket |
+
+To use it on the Pi:
+
+```bash
+cd ../WebApp
+pip install -r requirements.txt        # flask, flask-cors, numpy, onnxruntime
+python app.py                          # then open http://<pi-ip>:5000 and Start Discovery
+```
+
+If `numpy`, `onnxruntime` or the model are missing, the panel says what's missing and the
+rest of the page works as usual. After retraining, copy the new `motion_snn.onnx` into
+`models/` and restart the web app to load it.
 
 ## 3. Record your room and retrain
 
